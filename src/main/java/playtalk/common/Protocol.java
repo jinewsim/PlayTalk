@@ -56,4 +56,10 @@ public final class Protocol {
         }
         return null;
     }
+
+    /** 비밀 채팅방 비밀번호 형식 검사: 계정 비밀번호와 같은 규칙 (4~20자, 공백 불가) */
+    public static String validateRoomPassword(String password) {
+        String problem = validatePassword(password);
+        return problem == null ? null : "방 " + problem;
+    }
 }

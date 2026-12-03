@@ -34,13 +34,16 @@ C→S: 클라이언트 → 서버, S→C: 서버 → 클라이언트
 
 | 타입 | 방향 | key | 설명 |
 |---|---|---|---|
-| `ROOM_LIST` | S→C | rooms(표: id, title, current, max, owner) | 방 변동 시 전체에게 |
-| `ROOM_CREATE` | C→S | title, max(2~5) | 만든 사람은 자동 입장 + 방장 |
-| `ROOM_JOIN` | C→S | roomId | 해당 채팅방에 참여. 기존 참여 채팅방은 유지 |
-| `ROOM_LEAVE` | C→S | roomId(선택) | roomId가 있으면 해당 방만 퇴장, 생략하면 참여 중인 모든 방에서 퇴장 |
-| `ROOM_JOINED` | S→C | roomId, title, max, owner, history, historyUpTo | |
+| `ROOM_LIST` | S→C | rooms(표: id, title, current, max, owner, secret `true`/`false`) | 방 변동 시 전체에게. 비밀방도 목록에는 보인다 |
+| `ROOM_CREATE` | C→S | title, max(2~5), secret(선택, `true`면 비밀방), password(비밀방일 때. 4~20자, 공백 불가) | 만든 사람은 자동 입장 + 방장. 비밀번호는 salt + SHA-256 해시로만 저장 |
+| `ROOM_JOIN` | C→S | roomId, password(비밀방일 때. 방장 본인은 생략 가능) | 해당 채팅방에 참여. 기존 참여 채팅방은 유지. 비밀번호가 없거나 틀리면 `ROOM_FAIL` |
+| `ROOM_LEAVE` | C→S | roomId(선택), newOwner(선택) | roomId가 있으면 해당 방만 퇴장, 생략하면 참여 중인 모든 방에서 퇴장. 방장이 newOwner로 방에 있는 사람을 지정하면 그 사람이 새 방장, 지정하지 않으면 방장 다음으로 들어온 사람이 자동으로 방장. 지정한 사람이 방에 없거나 방장이 아닌 사람이 지정하면 `ERROR`만 오고 나가지 않는다. 마지막 사람이 나가 방이 비면 방은 폭파(삭제)되어 목록에서 사라진다 |
+| `ROOM_JOINED` | S→C | roomId, title, max, owner, secret, history, historyUpTo | |
 | `ROOM_LEFT` | S→C | roomId | |
-| `ROOM_DELETE` | C→S | roomId | 방장만, 방에 다른 사람이 없을 때 삭제. 채팅방은 data/rooms.tsv에 저장되어 서버를 다시 켜도 남는다 |
+| `ROOM_DELETE` | C→S | roomId | 방장만. 방을 없앤다. 다른 참여자가 있으면 모두 내보내는 "방 폭파"(그 사람들에게 `ROOM_DESTROYED`, 방장 본인에게는 `ROOM_LEFT`). 채팅방은 data/rooms.tsv에 저장되어 서버를 다시 켜도 남는다 |
+| `ROOM_KICK` | C→S | roomId, target | 방장만(공개방, 비밀방 모두). 참여자를 강제퇴장. 방장 자신은 불가. 다시 들어오는 것은 막지 않는다 |
+| `ROOM_KICKED` | S→C | roomId, title | 방장이 나를 강제퇴장시킴. 이어서 `ROOM_LEFT`는 오지 않는다 |
+| `ROOM_DESTROYED` | S→C | roomId, title | 방장이 방을 폭파함. 이어서 `ROOM_LEFT`는 오지 않는다 |
 | `ROOM_MEMBERS` | S→C | roomId, owner, members(표: nickname, status `IDLE`/`IN_GAME`) | 방 인원/상태 변동 시 방 전체에게 |
 | `ROOM_FAIL` | S→C | reason | 인원 초과 등 |
 

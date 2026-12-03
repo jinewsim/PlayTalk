@@ -2,6 +2,7 @@ package playtalk.client.ui;
 
 import playtalk.client.ui.components.Avatar;
 import playtalk.client.ui.components.FlatButton;
+import playtalk.client.ui.components.LockIcon;
 import playtalk.client.ui.components.RoundedPanel;
 import playtalk.common.Emoticons;
 import playtalk.common.Protocol;
@@ -46,8 +47,8 @@ public class ChatPanel extends JPanel {
     private final JLabel titleLabel = new JLabel();
     private final JLabel countBadge = new JLabel();
     private final JLabel ownerLabel = new JLabel();
-    /** 방장이고 나 혼자 남았을 때만 보이는 삭제 버튼 */
-    private final FlatButton deleteButton = new FlatButton("방 삭제", FlatButton.Style.GHOST);
+    /** 방장에게만 보이는 버튼. 항상 "방 폭파" (남은 참여자를 모두 내보내고 방을 없앤다) */
+    private final FlatButton deleteButton = new FlatButton("방 폭파", FlatButton.Style.GHOST);
     private Runnable onDelete = () -> { };
     private String owner = "";
     private int memberCount;
@@ -151,7 +152,6 @@ public class ChatPanel extends JPanel {
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         actions.setOpaque(false);
         deleteButton.setForeground(Theme.ERROR);
-        deleteButton.setToolTipText("아무도 없는 방을 목록에서 지워요");
         deleteButton.setVisible(false);
         deleteButton.addActionListener(e -> onDelete.run());
         actions.add(multi);
@@ -271,7 +271,7 @@ public class ChatPanel extends JPanel {
 
     // ------------------------------------------------------------------ public API
 
-    public void showRoom(String title, int max, String owner) {
+    public void showRoom(String title, int max, String owner, boolean secret) {
         messages.removeAll();
         receiptRow = null;
         lastChatRow = null;
@@ -279,6 +279,8 @@ public class ChatPanel extends JPanel {
         historyBanner = null;
         insertAt = -1;
         titleLabel.setText("# " + title);
+        titleLabel.setIcon(secret ? new LockIcon(16, Theme.TEXT_SUBTLE) : null); // 비밀방은 제목 앞에 자물쇠
+        titleLabel.setIconTextGap(6);
         setOwner(owner);
         setMemberCount(1, max);
         cards.show(this, "room");
@@ -378,7 +380,9 @@ public class ChatPanel extends JPanel {
     }
 
     private void updateDeleteButton() {
-        deleteButton.setVisible(owner.equals(myNickname) && memberCount <= 1);
+        deleteButton.setVisible(owner.equals(myNickname));
+        deleteButton.setText("방 폭파");
+        deleteButton.setToolTipText("방을 없애고 참여자를 모두 내보내요 (되돌릴 수 없어요)");
     }
 
     public void appendChat(String from, String text, String time) {

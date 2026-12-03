@@ -34,20 +34,26 @@ public enum MessageType {
     USER_LIST,
 
     // ---------------------------------------------------------- 채팅방
-    /** S→C rooms(표: id, title, current, max, owner) */
+    /** S→C rooms(표: id, title, current, max, owner, secret(true/false)) */
     ROOM_LIST,
-    /** C→S title, max */
+    /** C→S title, max, secret(true면 비밀방), password(비밀방일 때만) */
     ROOM_CREATE,
-    /** C→S roomId */
+    /** C→S roomId, password(비밀방일 때. 방장 본인은 생략 가능) */
     ROOM_JOIN,
-    /** C→S (내용 없음) */
+    /** C→S roomId(생략하면 모든 방), newOwner(선택: 방장이 나가면서 다음 방장으로 지정할 사람) */
     ROOM_LEAVE,
-    /** S→C roomId, title, max, owner, history(불러올 수 있는 이전 대화 수), historyUpTo: 내가 방에 들어감 */
+    /** S→C roomId, title, max, owner, secret, history(불러올 수 있는 이전 대화 수), historyUpTo: 내가 방에 들어감 */
     ROOM_JOINED,
     /** S→C roomId: 내가 방에서 나감 */
     ROOM_LEFT,
-    /** C→S roomId: 방장이 빈 채팅방(나 말고 아무도 없는 방)을 삭제 */
+    /** C→S roomId: 방장이 채팅방을 없앤다. 다른 참여자가 있으면 모두 내보내는 "방 폭파" (S→C ROOM_DESTROYED) */
     ROOM_DELETE,
+    /** C→S roomId, target: 방장이 참여자를 강제퇴장 */
+    ROOM_KICK,
+    /** S→C roomId, title: 방장이 나를 강제퇴장시킴 (이어서 ROOM_LEFT는 오지 않는다) */
+    ROOM_KICKED,
+    /** S→C roomId, title: 방장이 방을 폭파함 (이어서 ROOM_LEFT는 오지 않는다) */
+    ROOM_DESTROYED,
     /** S→C roomId, owner, members(표: nickname, status) */
     ROOM_MEMBERS,
     /** S→C reason: 방 생성/입장 실패 */

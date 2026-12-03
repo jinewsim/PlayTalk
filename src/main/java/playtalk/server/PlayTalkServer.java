@@ -90,6 +90,7 @@ public class PlayTalkServer {
     }
 
     public void stop() {
+        rooms.beginShutdown();
         try {
             if (serverSocket != null) serverSocket.close();
         } catch (IOException ignored) {
