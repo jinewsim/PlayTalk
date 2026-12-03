@@ -86,6 +86,7 @@ public class RoomManager {
         router.on(MessageType.CHAT, this::handleChat);
         router.on(MessageType.CHAT_HISTORY_REQUEST, this::handleHistory);
         router.on(MessageType.CHAT_READ, this::handleRead);
+        router.on(MessageType.TYPING, this::handleTyping);
     }
 
     /** 사용자가 방을 나갈 때(연결 끊김 포함) 호출될 리스너. 잠금 밖에서 호출된다. */
@@ -284,6 +285,20 @@ public class RoomManager {
                 .put("from", user.nickname())
                 .put("text", text)
                 .put("time", time));
+    }
+
+    /**
+     * 입력 중 표시: 같은 방의 다른 사람에게 그대로 전달한다 (서버는 상태를 기억하지 않는다).
+     * 클라이언트는 입력하는 동안 몇 초마다 typing=true를 다시 보내고, 받는 쪽은 한동안 소식이 없으면 표시를 지운다.
+     */
+    private void handleTyping(ClientHandler user, Message msg) {
+        ChatRoom room = roomOf(user, msg);
+        if (room == null) return;
+        Message typing = Message.of(MessageType.TYPING).put("roomId", room.getId())
+                .put("nickname", user.nickname()).put("typing", msg.getBoolean("typing"));
+        for (ClientHandler m : room.members()) {
+            if (m != user) m.send(typing);
+        }
     }
 
     /** 읽음 표시: 이 방의 seq번 메시지까지 읽었다 */

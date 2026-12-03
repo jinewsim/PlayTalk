@@ -81,6 +81,22 @@ public final class Dialogs {
         return d.open() ? new String(field.getPassword()) : null;
     }
 
+    /**
+     * 한 줄 글을 입력받는 창 (귓속말 등).
+     *
+     * @return 입력한 글 (취소하면 null)
+     */
+    public static String input(Component parent, Kind kind, String heading, String message, String okText, int maxLength) {
+        javax.swing.JTextField field = new javax.swing.JTextField();
+        field.setFont(Theme.font(14));
+        field.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(Theme.BORDER, 1, true), Theme.padding(8, 10)));
+        ThemedDialog d = new ThemedDialog(parent, kind, heading, message, field, okText, "취소");
+        d.validator = () -> field.getText().isBlank() ? "내용을 입력하세요."
+                : field.getText().strip().length() > maxLength ? maxLength + "자까지 보낼 수 있어요." : null;
+        return d.open() ? field.getText().strip() : null;
+    }
+
     // ------------------------------------------------------------------ 구현
 
     private static final class ThemedDialog extends JDialog {

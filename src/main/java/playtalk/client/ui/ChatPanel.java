@@ -55,6 +55,22 @@ public class ChatPanel extends JPanel {
     private final MessageList messages = new MessageList();
     private final JScrollPane scroll = new JScrollPane(messages);
     private final EmoticonInput input = new EmoticonInput(2);
+
+    // ---- 입력 중 표시
+    /** 입력하는 동안 이 간격마다 "입력 중"을 다시 알린다 */
+    private static final long TYPING_RESEND_MS = 3_000;
+    /** 마지막 입력 뒤 이만큼 지나면 "입력 그만"을 알린다 */
+    private static final int TYPING_IDLE_MS = 5_000;
+    /** 다른 사람의 "입력 중" 소식이 이만큼 끊기면 표시를 지운다 (상대가 갑자기 나간 경우 등) */
+    private static final long TYPING_EXPIRE_MS = 7_000;
+    private final JLabel typingLabel = new JLabel(" ");
+    /** 닉네임 → 마지막으로 "입력 중"을 받은 시각 */
+    private final java.util.Map<String, Long> typingSince = new java.util.LinkedHashMap<>();
+    private final javax.swing.Timer typingExpiry = new javax.swing.Timer(1000, e -> expireTyping());
+    private final javax.swing.Timer typingIdle = new javax.swing.Timer(TYPING_IDLE_MS, e -> sendTyping(false));
+    private Consumer<Boolean> onTyping = typing -> { };
+    private boolean typingSent;
+    private long typingSentAt;
     private final String myNickname;
     private String lastSender;
     /** 읽음 표시용: 마지막 채팅 번호, 그게 내 메시지인지, 방 사람들, 각자 읽은 위치 */
@@ -198,6 +214,24 @@ public class ChatPanel extends JPanel {
             }
         });
 
+        // 글자를 입력하면 같은 방 사람들에게 "입력 중"을 알린다
+        typingIdle.setRepeats(false);
+        input.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                onInputChanged();
+            }
+
+            @Override
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                onInputChanged();
+            }
+
+            @Override
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+            }
+        });
+
         JButton emoji = new FlatButton("", FlatButton.Style.GHOST);
         ImageIcon smile = EmoticonIcons.get("smile", 22);
         if (smile != null) emoji.setIcon(smile); else emoji.setText(":)");
@@ -221,14 +255,22 @@ public class ChatPanel extends JPanel {
         sendWrap.add(send, BorderLayout.SOUTH);
         inputBox.add(sendWrap, BorderLayout.EAST);
 
-        JLabel hint = new JLabel("Enter 전송 · Shift+Enter 줄바꿈");
+        JLabel hint = new JLabel("Enter 전송 · Shift+Enter 줄바꿈 · /w 닉네임 내용: 귓속말 · /r 내용: 답장");
         hint.setFont(Theme.font(11));
         hint.setForeground(Theme.TEXT_SUBTLE);
+        hint.setHorizontalAlignment(SwingConstants.RIGHT);
+        hint.setMinimumSize(new Dimension(0, 0));
+        typingLabel.setFont(Theme.font(12));
+        typingLabel.setForeground(Theme.PRIMARY_DARK);
+        JPanel hintRow = new JPanel(new BorderLayout(12, 0));
+        hintRow.setOpaque(false);
+        hintRow.add(typingLabel, BorderLayout.WEST);
+        hintRow.add(hint, BorderLayout.CENTER);
         JPanel bottom = new JPanel(new BorderLayout(0, 4));
         bottom.setBackground(Theme.SURFACE);
         bottom.setBorder(Theme.padding(10, 16));
         bottom.add(inputBox, BorderLayout.CENTER);
-        bottom.add(hint, BorderLayout.SOUTH);
+        bottom.add(hintRow, BorderLayout.SOUTH);
 
         room.add(header, BorderLayout.NORTH);
         room.add(scroll, BorderLayout.CENTER);
@@ -245,6 +287,60 @@ public class ChatPanel extends JPanel {
         }
         onSend.accept(text);
         input.setText("");
+        sendTyping(false);
+    }
+
+    // ------------------------------------------------------------------ 입력 중 표시
+
+    /** 입력 중 소식을 서버로 보낼 곳 (true: 입력 중, false: 그만) */
+    public void setOnTyping(Consumer<Boolean> onTyping) {
+        this.onTyping = onTyping;
+    }
+
+    private void onInputChanged() {
+        String text = input.getMessageText().strip();
+        // 귓속말 명령은 방 사람들에게 "입력 중"으로 알리지 않는다
+        boolean typing = !text.isEmpty() && !text.startsWith("/");
+        if (!typing) {
+            sendTyping(false);
+            return;
+        }
+        typingIdle.restart();
+        if (!typingSent || System.currentTimeMillis() - typingSentAt >= TYPING_RESEND_MS) sendTyping(true);
+    }
+
+    private void sendTyping(boolean typing) {
+        if (!typing) typingIdle.stop();
+        if (!typing && !typingSent) return;
+        typingSent = typing;
+        typingSentAt = System.currentTimeMillis();
+        onTyping.accept(typing);
+    }
+
+    /** TYPING 수신: 같은 방의 다른 사람이 입력 중인지 */
+    public void setTyping(String nickname, boolean typing) {
+        if (nickname.equals(myNickname)) return;
+        if (typing) typingSince.put(nickname, System.currentTimeMillis());
+        else typingSince.remove(nickname);
+        refreshTyping();
+    }
+
+    private void expireTyping() {
+        long now = System.currentTimeMillis();
+        if (typingSince.values().removeIf(t -> now - t > TYPING_EXPIRE_MS)) refreshTyping();
+    }
+
+    private void refreshTyping() {
+        java.util.List<String> names = new java.util.ArrayList<>(typingSince.keySet());
+        if (names.isEmpty()) {
+            typingLabel.setText(" ");
+            typingExpiry.stop();
+            return;
+        }
+        typingLabel.setText(names.size() <= 2
+                ? String.join(", ", names) + " 님이 입력 중..."
+                : names.size() + "명이 입력 중...");
+        if (!typingExpiry.isRunning()) typingExpiry.start();
     }
 
     private void showEmoticonPicker(Component anchor) {
@@ -386,6 +482,7 @@ public class ChatPanel extends JPanel {
     }
 
     public void appendChat(String from, String text, String time) {
+        if (typingSince.remove(from) != null) refreshTyping(); // 메시지를 보냈으면 입력 중 표시를 지운다
         boolean mine = from.equals(myNickname);
         boolean continued = from.equals(lastSender);
         lastSender = from;
@@ -523,6 +620,52 @@ public class ChatPanel extends JPanel {
         if (readers.size() == 2) return readers.get(0) + "님과 " + readers.get(1) + "님이 읽음";
         return String.join("님, ", readers.subList(0, readers.size() - 1)) + "님과 "
                 + readers.get(readers.size() - 1) + "님이 읽음";
+    }
+
+    private static final Color WHISPER = new Color(0x7C3AED);
+    private static final Color WHISPER_SOFT = new Color(0xEDE9FE);
+
+    /** 귓속말: 보라색 말풍선으로 보여 준다 (나와 상대에게만 보이는 메시지) */
+    public void appendWhisper(String from, String to, String text, String time) {
+        boolean mine = from.equals(myNickname);
+        lastSender = null;
+        JPanel row = new JPanel(new BorderLayout());
+        row.setOpaque(false);
+        row.setBorder(mine
+                ? BorderFactory.createEmptyBorder(10, 60, 0, 18)
+                : BorderFactory.createEmptyBorder(10, 18, 0, 60));
+
+        JPanel head = new JPanel(new FlowLayout(mine ? FlowLayout.RIGHT : FlowLayout.LEFT, 6, 0));
+        head.setOpaque(false);
+        JLabel tag = new JLabel(mine ? "귓속말 → " + to : "귓속말 ← " + from);
+        tag.setFont(Theme.bold(12));
+        tag.setForeground(WHISPER);
+        JLabel t = new JLabel(time);
+        t.setFont(Theme.font(11));
+        t.setForeground(Theme.TEXT_SUBTLE);
+        head.add(tag);
+        head.add(t);
+
+        RoundedPanel box = new RoundedPanel(new BorderLayout(), WHISPER_SOFT, 10);
+        box.setBorder(Theme.padding(6, 10));
+        box.add(richText(text), BorderLayout.CENTER);
+        JPanel bubbleWrap = new JPanel(new BorderLayout());
+        bubbleWrap.setOpaque(false);
+        bubbleWrap.add(box, mine ? BorderLayout.EAST : BorderLayout.WEST);
+
+        JPanel body = new JPanel(new BorderLayout(0, 4));
+        body.setOpaque(false);
+        body.add(head, BorderLayout.NORTH);
+        body.add(bubbleWrap, BorderLayout.CENTER);
+        row.add(body, BorderLayout.CENTER);
+        addRow(row);
+    }
+
+    /** 입력창에 글을 넣고 커서를 둔다 (귓속말 "/w 닉네임 " 미리 채우기 등) */
+    public void prefillInput(String text) {
+        input.setText(text);
+        input.setCaretPosition(input.getDocument().getLength());
+        input.requestFocusInWindow();
     }
 
     public void appendSystem(String text) {

@@ -62,6 +62,10 @@ C→S: 클라이언트 → 서버, S→C: 서버 → 클라이언트
 | `CHAT_READ` | C→S | roomId, seq | 이 번호까지 읽음 (방을 열 때, 보고 있는 방에 새 메시지가 올 때) |
 | `CHAT_READ` | S→C | roomId, reads(표: nickname, seq) | 방 사람들이 각자 어디까지 읽었는지. 입장 시와 변동 시 방 전체에게 |
 | `SYSTEM` | S→C | text | 입장/퇴장, 게임 시작/결과 안내 |
+| `WHISPER` | C→S | target, text | 귓속말. 접속 중인 사람에게만 (채팅방과 무관). 자기 자신·접속하지 않은 사람이면 `ERROR` |
+| `WHISPER` | S→C | from, to, text, time | 받는 사람과 보낸 사람에게만. 파일에 저장하지 않음 |
+| `TYPING` | C→S | roomId, typing(`true`/`false`) | 입력 중 / 그만. 입력하는 동안 3초마다 `true`를 다시 보내고, 5초 동안 입력이 없거나 보내면 `false` |
+| `TYPING` | S→C | roomId, nickname, typing | 같은 방의 다른 사람에게 그대로 전달 (서버는 상태를 저장하지 않음). 받는 쪽은 7초 동안 소식이 없으면 표시를 지움 |
 | `ERROR` | S→C | text | 요청 거부 사유 |
 
 이모티콘 이름: `smile laugh wink sad angry surprised heart gg` (`common/Emoticons.NAMES`)

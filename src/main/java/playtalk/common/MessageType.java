@@ -70,6 +70,10 @@ public enum MessageType {
     CHAT_READ,
     /** S→C text: 입장/퇴장 등 시스템 안내 */
     SYSTEM,
+    /** C→S target, text / S→C from, to, text, time: 귓속말 (받는 사람과 보낸 사람에게만. 채팅방과 상관없이 접속 중인 사람에게) */
+    WHISPER,
+    /** C→S roomId, typing(true/false) / S→C roomId, nickname, typing: 입력 중 표시 (같은 방의 다른 사람에게) */
+    TYPING,
 
     // ---------------------------------------------------------- 1:1 게임 초대
     /** C→S target, game / S→C inviteId, from, game, timeout */

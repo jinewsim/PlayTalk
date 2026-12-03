@@ -48,6 +48,7 @@ public class FriendPanel extends JPanel {
     private final BiConsumer<String, Boolean> onReply;
     private final Consumer<String> onRemove;
     private Consumer<String> onChallenge = n -> { };
+    private Consumer<String> onWhisper = n -> { };
     private IntConsumer onReceivedCountChanged = n -> { };
     private Runnable onListChanged = () -> { };
     /** 이미 친구이거나, 친구 요청을 주고받는 중인 닉네임 (방 참여자 목록에서 + 버튼을 숨기는 데 쓴다) */
@@ -108,6 +109,11 @@ public class FriendPanel extends JPanel {
     }
 
     /** 온라인 친구 옆 "대결" 버튼을 눌렀을 때 (채팅방 밖에서도 1:1 대결 신청 가능) */
+    /** 온라인 친구 우클릭 메뉴의 "귓속말 보내기" */
+    public void setOnWhisper(Consumer<String> listener) {
+        this.onWhisper = listener;
+    }
+
     public void setOnChallenge(Consumer<String> listener) {
         this.onChallenge = listener;
     }
@@ -224,6 +230,11 @@ public class FriendPanel extends JPanel {
         JComponent row = row(f.nickname(), f.online() ? Theme.SUCCESS : Theme.BORDER,
                 f.online() ? "온라인" : "오프라인", f.online() ? Theme.SUCCESS : Theme.TEXT_SUBTLE, buttons);
         JPopupMenu menu = new JPopupMenu();
+        if (f.online()) {
+            JMenuItem whisper = new JMenuItem("귓속말 보내기");
+            whisper.addActionListener(e -> onWhisper.accept(f.nickname()));
+            menu.add(whisper);
+        }
         JMenuItem remove = new JMenuItem("친구 삭제");
         remove.addActionListener(e -> confirmRemove(f.nickname()));
         menu.add(remove);

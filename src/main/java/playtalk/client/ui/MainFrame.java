@@ -78,6 +78,8 @@ public class MainFrame extends JFrame {
     private boolean waitingRanking;
     /** 탈퇴 완료로 서버가 연결을 끊는 중 (연결 끊김 알림을 띄우지 않기 위해) */
     private boolean accountDeleted;
+    /** 마지막으로 나에게 귓속말을 보낸 사람 (/r 답장용) */
+    private String lastWhisperFrom;
 
     public MainFrame(ServerConnection connection, String nickname) {
         super("PlayTalk - " + nickname);
@@ -96,6 +98,8 @@ public class MainFrame extends JFrame {
         center.add(home, "home");
         friends.setOnChallenge(target -> games().challenge(target));
         members.setOnSpectate(target -> games().spectate(viewedRoomId, target));
+        members.setOnWhisper(this::whisperTo);
+        friends.setOnWhisper(this::whisperTo);
         // 방 밖(홈 화면)에서는 대결 신청 결과 같은 안내를 홈 화면에 띄운다
         games.setNotifier(text -> {
             RoomView view = joined.get(viewedRoomId);
@@ -235,6 +239,8 @@ public class MainFrame extends JFrame {
                     () -> games().openMultiGame(roomId), () -> leaveRoom(roomId), this::showHome);
             chat.showRoom(msg.get("title"), max, msg.get("owner"), msg.getBoolean("secret"));
             chat.setOnDelete(() -> deleteRoom(roomId));
+            chat.setOnTyping(typing -> connection.send(Message.of(MessageType.TYPING)
+                    .put("roomId", roomId).put("typing", typing)));
             joined.put(roomId, new RoomView(roomId, max, msg.get("title"), chat));
             center.add(chat, "room" + roomId);
 
@@ -290,6 +296,24 @@ public class MainFrame extends JFrame {
             } else { // 보고 있지 않은 방의 새 채팅은 방 목록에 개수로 표시
                 view.unread++;
                 refreshRoomBadges();
+            }
+        });
+
+        connection.on(MessageType.TYPING, msg -> {
+            RoomView view = joined.get(msg.getInt("roomId", -1));
+            if (view != null) view.chat.setTyping(msg.get("nickname"), msg.getBoolean("typing"));
+        });
+        // 귓속말: 보고 있는 방의 채팅에 보라색으로 보여 준다. 홈 화면이면 홈에 알림
+        connection.on(MessageType.WHISPER, msg -> {
+            String from = msg.get("from");
+            if (!from.equals(nickname)) lastWhisperFrom = from;
+            RoomView view = joined.get(viewedRoomId);
+            if (view != null) {
+                view.chat.appendWhisper(from, msg.get("to"), msg.get("text"), msg.get("time"));
+            } else if (from.equals(nickname)) {
+                home.showNotice(msg.get("to") + " 님에게 귓속말을 보냈어요.");
+            } else {
+                home.showNotice("[귓속말] " + from + ": " + msg.get("text"));
             }
         });
 
@@ -588,8 +612,46 @@ public class MainFrame extends JFrame {
         connection.send(Message.of(MessageType.ROOM_KICK).put("roomId", view.id).put("target", target));
     }
 
+    /** 채팅 입력. "/w 닉네임 내용"(또는 /귓)은 귓속말, "/r 내용"은 마지막으로 귓속말을 보낸 사람에게 답장 */
     private void sendChat(int roomId, String text) {
+        String lower = text.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("/w ") || text.startsWith("/귓 ")) {
+            String[] parts = text.substring(text.indexOf(' ') + 1).strip().split("\\s+", 2);
+            if (parts.length < 2 || parts[1].isBlank()) {
+                RoomView view = joined.get(roomId);
+                if (view != null) view.chat.appendError("귓속말은 '/w 닉네임 내용' 으로 보내요.");
+                return;
+            }
+            sendWhisper(parts[0], parts[1]);
+            return;
+        }
+        if (lower.startsWith("/r ")) {
+            RoomView view = joined.get(roomId);
+            if (lastWhisperFrom == null) {
+                if (view != null) view.chat.appendError("아직 받은 귓속말이 없어요.");
+                return;
+            }
+            sendWhisper(lastWhisperFrom, text.substring(3).strip());
+            return;
+        }
         connection.send(Message.of(MessageType.CHAT).put("roomId", roomId).put("text", text));
+    }
+
+    private void sendWhisper(String target, String text) {
+        if (text.isBlank()) return;
+        connection.send(Message.of(MessageType.WHISPER).put("target", target).put("text", text));
+    }
+
+    /** 참여자·접속자 메뉴의 "귓속말 보내기": 방을 보고 있으면 입력창에 "/w 닉네임 "을 채우고, 홈이면 입력 창을 띄운다 */
+    private void whisperTo(String target) {
+        RoomView view = joined.get(viewedRoomId);
+        if (view != null) {
+            view.chat.prefillInput("/w " + target + " ");
+            return;
+        }
+        String text = Dialogs.input(this, Dialogs.Kind.QUESTION, target + " 님에게 귓속말",
+                "상대에게만 보이는 메시지예요.", "보내기", playtalk.common.Protocol.CHAT_MAX_LENGTH);
+        if (text != null) sendWhisper(target, text);
     }
 
     /** 게임 창의 "전적 보기": 그 게임을 한 채팅방의 전적만 요청한다 (방 밖에서 한 친구 대결이면 내 전적) */

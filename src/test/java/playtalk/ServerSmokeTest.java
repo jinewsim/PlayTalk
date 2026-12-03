@@ -244,6 +244,23 @@ public class ServerSmokeTest {
     a.send(Message.of(MessageType.GAME_LEAVE).put("sessionId",bs)); b.await(MessageType.GAME_END, m->m.get("sessionId").equals(bs));
     a.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr)); b.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr)); b.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==vr);
 
+    // 귓속말: 채팅방과 상관없이 접속 중인 한 사람에게만
+    a.send(Message.of(MessageType.WHISPER).put("target","지은").put("text","방 밖에서도 들려?"));
+    Message wh=e.await(MessageType.WHISPER); check(wh.get("from").equals("Alex") && wh.get("to").equals("지은") && wh.get("text").equals("방 밖에서도 들려?"),"whisper reaches someone outside any room");
+    check(a.await(MessageType.WHISPER, m->m.get("to").equals("지은"))!=null,"whisper is echoed to the sender");
+    a.send(Message.of(MessageType.WHISPER).put("target","Alex").put("text","나야")); check(a.await(MessageType.ERROR, m->m.get("text").contains("자기 자신"))!=null,"cannot whisper to yourself");
+    a.send(Message.of(MessageType.WHISPER).put("target","없는사람").put("text","여보세요")); check(a.await(MessageType.ERROR, m->m.get("text").contains("접속 중이 아닙"))!=null,"cannot whisper to someone offline");
+    check(!Files.readString(data.resolve("chat").resolve("room"+rr+".log")).contains("방 밖에서도"),"whispers are not saved in room chat logs");
+    // 입력 중 표시: 같은 방의 다른 사람에게만
+    b.send(Message.of(MessageType.ROOM_JOIN).put("roomId",rr)); b.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==rr);
+    a.send(Message.of(MessageType.TYPING).put("roomId",rr).put("typing",true));
+    check(b.await(MessageType.TYPING, m->m.getInt("roomId",-1)==rr && m.get("nickname").equals("Alex") && m.getBoolean("typing"))!=null,"typing is shown to others in the room");
+    a.send(Message.of(MessageType.TYPING).put("roomId",rr).put("typing",false));
+    check(b.await(MessageType.TYPING, m->m.getInt("roomId",-1)==rr && !m.getBoolean("typing"))!=null,"typing stop is relayed");
+    a.send(Message.of(MessageType.CHAT).put("roomId",rr).put("text","입력 끝")); b.await(MessageType.CHAT, m->m.get("text").equals("입력 끝"));
+    check(a.seen.stream().noneMatch(m->m.getType()==MessageType.TYPING) && e.seen.stream().noneMatch(m->m.getType()==MessageType.TYPING),"typing is not sent back to the typer or to people outside the room");
+    b.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",rr)); b.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==rr);
+
     // 친구
     a.send(Message.of(MessageType.FRIEND_REQUEST).put("target","민수"));
     check(!a.await(MessageType.FRIEND_NOTICE).getBoolean("error"),"friend request sent");
