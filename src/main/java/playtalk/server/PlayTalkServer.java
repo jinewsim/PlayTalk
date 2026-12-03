@@ -17,6 +17,9 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.file.Path;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -66,6 +69,7 @@ public class PlayTalkServer {
         router.on(MessageType.VERSUS_STATS_REQUEST, (user, msg) ->
                 user.send(stats.versusMessage(user.nickname(), msg.get("opponent", ""))));
         router.on(MessageType.RANKING_REQUEST, (user, msg) -> user.send(stats.rankingMessage()));
+        router.on(MessageType.WHISPER, this::handleWhisper);
         rooms.registerHandlers(router);
         games.registerHandlers(router);
         friends.registerHandlers(router);
@@ -158,6 +162,30 @@ public class PlayTalkServer {
         stats.removeUser(nickname);
         client.send(Message.of(MessageType.ACCOUNT_DELETED));
         client.close();
+    }
+
+    private static final DateTimeFormatter WHISPER_TIME = DateTimeFormatter.ofPattern("a h:mm", Locale.KOREAN);
+
+    /** 귓속말: 접속 중인 사람 한 명에게만 보낸다. 보낸 사람에게도 같은 메시지를 돌려줘 화면에 표시하게 한다 */
+    private void handleWhisper(ClientHandler client, Message msg) {
+        String target = msg.get("target").trim();
+        String text = msg.get("text").strip();
+        if (text.isEmpty()) return;
+        if (target.equals(client.nickname())) {
+            client.sendError("자기 자신에게는 귓속말을 보낼 수 없습니다.");
+            return;
+        }
+        ClientHandler to = users.find(target);
+        if (to == null) {
+            client.sendError(target.isEmpty() ? "귓속말을 받을 사람을 입력하세요. 예) /w 닉네임 내용"
+                    : target + " 님은 지금 접속 중이 아닙니다.");
+            return;
+        }
+        if (text.length() > Protocol.CHAT_MAX_LENGTH) text = text.substring(0, Protocol.CHAT_MAX_LENGTH);
+        Message whisper = Message.of(MessageType.WHISPER).put("from", client.nickname()).put("to", to.nickname())
+                .put("text", text).put("time", LocalTime.now().format(WHISPER_TIME));
+        to.send(whisper);
+        client.send(whisper);
     }
 
     /** ClientHandler 스레드가 끝날 때 호출 (정상 종료, 비정상 끊김 모두) */

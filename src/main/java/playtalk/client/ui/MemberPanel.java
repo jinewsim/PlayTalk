@@ -59,6 +59,7 @@ public class MemberPanel extends JPanel {
     private int friendRequestCount;
     /** 게임 중인 참여자를 골랐을 때 아래 버튼이 "관전하기"로 바뀐다 */
     private Consumer<String> onSpectate = target -> { };
+    private Consumer<String> onWhisper = target -> { };
 
     // 참여자 줄 오른쪽 버튼: [+ 친구 추가] [퇴출(방장만)]. 목록 셀 안에 직접 그리고, 클릭 위치로 눌렀는지 판단한다
     private static final int BUTTON_H = 24;
@@ -152,6 +153,23 @@ public class MemberPanel extends JPanel {
                 }
             }
         });
+        // 참여자 우클릭: 귓속말 (오프라인 참여자와 나 자신은 제외)
+        JPopupMenu memberMenu = new JPopupMenu();
+        JMenuItem memberWhisper = new JMenuItem("귓속말 보내기");
+        memberMenu.add(memberWhisper);
+        memberList.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (!e.isPopupTrigger() && !SwingUtilities.isRightMouseButton(e)) return;
+                int idx = indexAt(e.getPoint());
+                if (idx < 0) return;
+                Member m = members.get(idx);
+                if (m.nickname().equals(myNickname) || m.offline()) return;
+                for (var l : memberWhisper.getActionListeners()) memberWhisper.removeActionListener(l);
+                memberWhisper.addActionListener(a -> onWhisper.accept(m.nickname()));
+                memberMenu.show(memberList, e.getX(), e.getY());
+            }
+        });
         // 친구가 되거나 요청이 오가면 + 버튼을 숨기거나 다시 보여 준다
         friends.setOnListChanged(memberList::repaint);
 
@@ -174,9 +192,11 @@ public class MemberPanel extends JPanel {
             return l;
         });
         onlineList.setFocusable(false);
-        onlineList.setToolTipText("우클릭: 친구 요청 보내기");
+        onlineList.setToolTipText("우클릭: 귓속말, 친구 요청 보내기");
         JPopupMenu onlineMenu = new JPopupMenu();
         JMenuItem addFriend = new JMenuItem("친구 요청 보내기");
+        JMenuItem whisper = new JMenuItem("귓속말 보내기");
+        onlineMenu.add(whisper);
         onlineMenu.add(addFriend);
         onlineList.addMouseListener(new MouseAdapter() {
             @Override
@@ -188,6 +208,8 @@ public class MemberPanel extends JPanel {
                 if (nick.equals(myNickname)) return;
                 for (var l : addFriend.getActionListeners()) addFriend.removeActionListener(l);
                 addFriend.addActionListener(a -> friends.requestFriend(nick));
+                for (var l : whisper.getActionListeners()) whisper.removeActionListener(l);
+                whisper.addActionListener(a -> onWhisper.accept(nick));
                 onlineMenu.show(onlineList, e.getX(), e.getY());
             }
         });
@@ -276,6 +298,11 @@ public class MemberPanel extends JPanel {
         users.forEach(online::addElement);
         onlineCount = users.size();
         updateTabTitles();
+    }
+
+    /** 참여자·접속자 우클릭 메뉴의 "귓속말 보내기" */
+    public void setOnWhisper(Consumer<String> onWhisper) {
+        this.onWhisper = onWhisper;
     }
 
     public void setOnSpectate(Consumer<String> onSpectate) {
