@@ -54,13 +54,15 @@ public class MainFrame extends JFrame {
     private static final class RoomView {
         final int id;
         final int max;
+        final String title;
         final ChatPanel chat;
         Message members;
         int unread;
 
-        RoomView(int id, int max, ChatPanel chat) {
+        RoomView(int id, int max, String title, ChatPanel chat) {
             this.id = id;
             this.max = max;
+            this.title = title;
             this.chat = chat;
         }
     }
@@ -84,10 +86,12 @@ public class MainFrame extends JFrame {
 
         roomList = new RoomListPanel(nickname, this::joinRoom, this::createRoom, this::openStats);
         friends = new FriendPanel(this::requestFriend, this::replyFriend, this::removeFriend);
-        members = new MemberPanel(nickname, target -> games().challenge(target), friends);
+        members = new MemberPanel(nickname, target -> games().challenge(target), this::kickMember, friends);
         games = new GameController(this, connection, nickname);
         games.setStatsOpener(this::openRoomStats);
         games.setVersusOpener(this::openVersusStats);
+        roomList.setOnDelete(this::deleteRoom);
+        roomList.setOnLeave(this::leaveRoom);
         home = new HomePanel(nickname, this::joinRoom, this::createRoom, target -> games().challenge(target), this::openRanking);
         center.add(home, "home");
         friends.setOnChallenge(target -> games().challenge(target));
@@ -228,9 +232,9 @@ public class MainFrame extends JFrame {
             int max = msg.getInt("max", 5);
             ChatPanel chat = new ChatPanel(nickname, text -> sendChat(roomId, text),
                     () -> games().openMultiGame(roomId), () -> leaveRoom(roomId), this::showHome);
-            chat.showRoom(msg.get("title"), max, msg.get("owner"));
+            chat.showRoom(msg.get("title"), max, msg.get("owner"), msg.getBoolean("secret"));
             chat.setOnDelete(() -> deleteRoom(roomId));
-            joined.put(roomId, new RoomView(roomId, max, chat));
+            joined.put(roomId, new RoomView(roomId, max, msg.get("title"), chat));
             center.add(chat, "room" + roomId);
 
             chat.setLastSeq(msg.getLong("historyUpTo", 0)); // 들어온 시점까지는 읽은 것으로 친다
@@ -242,13 +246,19 @@ public class MainFrame extends JFrame {
             }
             showRoom(roomId); // 새로 들어간 방을 바로 보여준다
         });
-        connection.on(MessageType.ROOM_LEFT, msg -> {
-            RoomView view = joined.remove(msg.getInt("roomId", -1));
-            if (view == null) return;
-            games.forgetRoom(view.id);
-            center.remove(view.chat);
-            if (view.id == viewedRoomId) showHome();
-            else refreshRoomBadges();
+        connection.on(MessageType.ROOM_LEFT, msg -> removeRoomView(msg.getInt("roomId", -1)));
+        // 방장이 나를 내보냈거나 방을 폭파했을 때: 화면을 정리하고 이유를 알려 준다
+        connection.on(MessageType.ROOM_KICKED, msg -> {
+            if (removeRoomView(msg.getInt("roomId", -1))) {
+                Dialogs.alert(this, Dialogs.Kind.WARNING, "강제퇴장되었어요",
+                        "방장이 나를 '" + msg.get("title") + "' 채팅방에서 내보냈어요.");
+            }
+        });
+        connection.on(MessageType.ROOM_DESTROYED, msg -> {
+            if (removeRoomView(msg.getInt("roomId", -1))) {
+                Dialogs.alert(this, Dialogs.Kind.DANGER, "채팅방이 폭파되었어요",
+                        "방장이 '" + msg.get("title") + "' 채팅방을 없앴어요.");
+            }
         });
         connection.on(MessageType.ROOM_MEMBERS, msg -> {
             RoomView view = joined.get(msg.getInt("roomId", -1));
@@ -347,14 +357,35 @@ public class MainFrame extends JFrame {
 
     // ------------------------------------------------------------------ UI → server
 
+    /** 참여 중인 방의 화면을 없앤다 (나가기, 강제퇴장, 방 폭파 공통). 참여 중이던 방이면 true */
+    private boolean removeRoomView(int roomId) {
+        RoomView view = joined.remove(roomId);
+        if (view == null) return false;
+        games.forgetRoom(view.id);
+        center.remove(view.chat);
+        if (view.id == viewedRoomId) showHome();
+        else refreshRoomBadges();
+        return true;
+    }
+
     /** 이미 참여 중인 방이면 화면만 전환하고, 아니면 서버에 입장을 요청한다 */
     private void joinRoom(int roomId) {
         if (joined.containsKey(roomId)) {
             showRoom(roomId);
             return;
         }
-        // 아직 참여하지 않은 방이면 들어가기 전에 한 번 물어본다
         RoomListPanel.RoomItem room = roomList.find(roomId);
+        // 비밀방은 비밀번호를 입력해야 들어갈 수 있다 (방장 본인은 건너뛴다). 이 창이 입장 확인을 겸한다
+        if (room != null && room.secret() && !room.owner().equals(nickname)) {
+            String password = Dialogs.password(this, Dialogs.Kind.QUESTION,
+                    "'" + room.title() + "'은 비밀 채팅방이에요",
+                    "현재 " + room.current() + "/" + room.max() + "명 · 방장 " + room.owner()
+                            + "\n입장하려면 비밀번호를 입력하세요.", "입장");
+            if (password == null) return;
+            connection.send(Message.of(MessageType.ROOM_JOIN).put("roomId", roomId).put("password", password));
+            return;
+        }
+        // 아직 참여하지 않은 공개방이면 들어가기 전에 한 번 물어본다
         String heading = room != null ? "'" + room.title() + "' 채팅방에 입장할까요?" : "채팅방에 입장할까요?";
         String detail = room != null ? "현재 " + room.current() + "/" + room.max() + "명 · 방장 " + room.owner() : "";
         if (!Dialogs.confirm(this, Dialogs.Kind.QUESTION, heading, detail, "입장")) return;
@@ -478,7 +509,10 @@ public class MainFrame extends JFrame {
     private void createRoom() {
         CreateRoomDialog.Result r = new CreateRoomDialog(this).showDialog();
         if (r != null) {
-            connection.send(Message.of(MessageType.ROOM_CREATE).put("title", r.title()).put("max", r.max()));
+            Message create = Message.of(MessageType.ROOM_CREATE).put("title", r.title()).put("max", r.max())
+                    .put("secret", r.secret());
+            if (r.secret()) create.put("password", r.password());
+            connection.send(create);
         }
     }
 
@@ -495,17 +529,56 @@ public class MainFrame extends JFrame {
         connection.send(Message.of(MessageType.FRIEND_REMOVE).put("target", target));
     }
 
-    /** 방장이 빈 채팅방을 삭제 (확인 후) */
+    /**
+     * 방장이 채팅방을 폭파한다 (확인 후). 다른 사람이 있으면 모두 내보낸다.
+     */
     private void deleteRoom(int roomId) {
         RoomListPanel.RoomItem room = roomList.find(roomId);
         String name = room != null ? "'" + room.title() + "' 채팅방" : "이 채팅방";
-        if (!Dialogs.confirm(this, Dialogs.Kind.DANGER, name + "을 삭제할까요?",
-                "채팅방 목록에서 사라지고, 대화 기록도 다시 볼 수 없어요. 되돌릴 수 없어요.", "삭제")) return;
+        int others = room == null ? 0 : room.current() - (joined.containsKey(roomId) ? 1 : 0);
+        String detail = others > 0
+                ? "지금 있는 " + others + "명이 모두 방에서 내보내지고, 채팅방과 대화 기록이 사라져요. 되돌릴 수 없어요."
+                : "채팅방이 목록에서 사라지고, 대화 기록도 다시 볼 수 없어요. 되돌릴 수 없어요.";
+        if (!Dialogs.confirm(this, Dialogs.Kind.DANGER, name + "을 폭파할까요?", detail, "폭파")) return;
         connection.send(Message.of(MessageType.ROOM_DELETE).put("roomId", roomId));
     }
 
+    /**
+     * 방에서 나간다. 다른 사람이 있는 방의 방장이면 먼저 "방장 지정하기 / 그냥 나가기"를 고르게 한다.
+     * 그냥 나가면 서버가 방장 다음으로 들어온 사람에게 방장을 넘긴다.
+     */
     private void leaveRoom(int roomId) {
+        RoomView view = joined.get(roomId);
+        Message m = view == null ? null : view.members;
+        if (m != null && m.get("owner").equals(nickname)) {
+            java.util.List<String> others = new java.util.ArrayList<>();
+            for (String[] r : m.getTable("members")) {
+                if (!r[0].equals(nickname)) others.add(r[0]);
+            }
+            if (!others.isEmpty()) {
+                OwnerLeaveDialog.Result r = new OwnerLeaveDialog(this, view.title, others).showDialog();
+                if (r == null) return; // 취소
+                Message leave = Message.of(MessageType.ROOM_LEAVE).put("roomId", roomId);
+                if (!r.newOwner().isEmpty()) leave.put("newOwner", r.newOwner());
+                connection.send(leave);
+                return;
+            }
+        }
+        // 나 혼자 남은 방이면 나가는 순간 방이 폭파된다 (서버가 빈 방을 지운다). 미리 알려 준다
+        if (view != null && (m == null || m.getTable("members").size() <= 1)) {
+            if (!Dialogs.confirm(this, Dialogs.Kind.DANGER, "마지막으로 나가면 방이 폭파돼요",
+                    "'" + view.title + "' 채팅방에 아무도 없게 되어 방과 대화 기록이 사라져요. 나갈까요?", "나가기")) return;
+        }
         connection.send(Message.of(MessageType.ROOM_LEAVE).put("roomId", roomId));
+    }
+
+    /** 방장이 지금 보고 있는 방의 참여자를 강제퇴장시킨다 (확인 후) */
+    private void kickMember(String target) {
+        RoomView view = joined.get(viewedRoomId);
+        if (view == null) return;
+        if (!Dialogs.confirm(this, Dialogs.Kind.DANGER, target + " 님을 내보낼까요?",
+                "'" + view.title + "' 채팅방에서 강제퇴장돼요.", "내보내기")) return;
+        connection.send(Message.of(MessageType.ROOM_KICK).put("roomId", view.id).put("target", target));
     }
 
     private void sendChat(int roomId, String text) {

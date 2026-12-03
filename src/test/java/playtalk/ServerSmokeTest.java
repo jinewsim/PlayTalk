@@ -31,7 +31,7 @@ public class ServerSmokeTest {
       for(Iterator<Message> it=seen.iterator(); it.hasNext();){ Message m=it.next(); if(m.getType()==t && p.test(m)){ it.remove(); return m; } }
       long end=System.currentTimeMillis()+20000;
       while(System.currentTimeMillis()<end){ Message m=q.poll(200,TimeUnit.MILLISECONDS); if(m==null) continue; if(m.getType()==t && p.test(m)) return m; seen.add(m); }
-      throw new RuntimeException(name+" timeout waiting "+t);
+      throw new RuntimeException(name+" timeout waiting "+t+" seen="+seen);
     }
   }
   public static void main(String[] args) throws Exception {
@@ -140,6 +140,46 @@ public class ServerSmokeTest {
     a.send(Message.of(MessageType.ROOM_LEAVE)); b.send(Message.of(MessageType.ROOM_LEAVE)); // roomId 없이 보내면 모든 방에서 나감
     check(b.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==idb)!=null,"ROOM_LEAVE without roomId leaves all rooms");
 
+    // 비밀방: 비밀번호 검사, 목록 표시, 입장
+    e.send(Message.of(MessageType.ROOM_CREATE).put("title","짧은비번").put("max",3).put("secret",true).put("password","12"));
+    check(e.await(MessageType.ROOM_FAIL).get("reason").contains("4~20"),"secret room needs a valid password");
+    a.send(Message.of(MessageType.ROOM_CREATE).put("title","비밀방").put("max",4).put("secret",true).put("password","pass1234"));
+    Message sj=a.await(MessageType.ROOM_JOINED, m->m.get("title").equals("비밀방")); int sr=sj.getInt("roomId",-1);
+    check(sr>0 && sj.getBoolean("secret") && sj.get("owner").equals("Alex"),"secret room created, owner enters without asking");
+    check(d.await(MessageType.ROOM_LIST, m->m.getTable("rooms").stream().anyMatch(r->r[1].equals("비밀방") && r[5].equals("true")))!=null,"room list marks the secret room");
+    check(d.await(MessageType.ROOM_LIST, m->m.getTable("rooms").stream().anyMatch(r->r[1].equals("게임방") && r[5].equals("false")))!=null,"public rooms are still listed as public");
+    check(!Files.readString(data.resolve("rooms.tsv")).contains("pass1234"),"room password is not stored in plain text");
+    b.send(Message.of(MessageType.ROOM_JOIN).put("roomId",sr)); check(b.await(MessageType.ROOM_FAIL).get("reason").contains("비밀번호"),"secret room: joining without password rejected");
+    b.send(Message.of(MessageType.ROOM_JOIN).put("roomId",sr).put("password","wrong99")); check(b.await(MessageType.ROOM_FAIL).get("reason").contains("맞지 않"),"secret room: wrong password rejected");
+    b.send(Message.of(MessageType.ROOM_JOIN).put("roomId",sr).put("password","pass1234"));
+    check(b.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==sr).getBoolean("secret"),"secret room: correct password joins");
+    d.send(Message.of(MessageType.ROOM_JOIN).put("roomId",sr).put("password","pass1234")); d.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==sr);
+    e.send(Message.of(MessageType.ROOM_JOIN).put("roomId",sr).put("password","pass1234")); e.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==sr);
+
+    // 강제퇴장 (공개방, 비밀방 모두 방장만 가능)
+    b.send(Message.of(MessageType.ROOM_KICK).put("roomId",sr).put("target","Dana")); check(b.await(MessageType.ERROR, m->m.get("text").contains("방장만"))!=null,"only the owner can kick");
+    a.send(Message.of(MessageType.ROOM_KICK).put("roomId",sr).put("target","Alex")); check(a.await(MessageType.ERROR, m->m.get("text").contains("자기 자신"))!=null,"owner cannot kick themselves");
+    a.send(Message.of(MessageType.ROOM_KICK).put("roomId",sr).put("target","없는사람")); check(a.await(MessageType.ERROR, m->m.get("text").contains("없습니다"))!=null,"kicking someone who is not in the room is rejected");
+    a.send(Message.of(MessageType.ROOM_KICK).put("roomId",sr).put("target","Dana"));
+    check(d.await(MessageType.ROOM_KICKED, m->m.getInt("roomId",-1)==sr && m.get("title").equals("비밀방"))!=null,"kicked user is told");
+    check(b.await(MessageType.SYSTEM, m->m.get("text").contains("Dana") && m.get("text").contains("강제퇴장"))!=null,"room is told about the kick");
+    check(b.await(MessageType.ROOM_MEMBERS, m->m.getInt("roomId",-1)==sr && m.getTable("members").size()==3 && m.getTable("members").stream().noneMatch(r->r[0].equals("Dana")))!=null,"kicked user removed from the member list");
+    d.send(Message.of(MessageType.CHAT).put("roomId",sr).put("text","아직 있나?")); check(d.await(MessageType.ERROR, m->m.get("text").contains("입장"))!=null,"kicked user can no longer chat in that room");
+
+    // 방장이 나가면서 다음 방장 지정
+    a.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",sr).put("newOwner","없는사람")); check(a.await(MessageType.ERROR, m->m.get("text").contains("없습니다"))!=null,"designating someone not in the room is rejected");
+    b.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",sr).put("newOwner","지은")); check(b.await(MessageType.ERROR, m->m.get("text").contains("방장만"))!=null,"only the owner can designate the next owner");
+    a.send(Message.of(MessageType.CHAT).put("roomId",sr).put("text","아직 방에 있어"));
+    check(b.await(MessageType.CHAT, m->m.get("text").equals("아직 방에 있어"))!=null,"a rejected designation does not make the owner leave");
+    a.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",sr).put("newOwner","지은"));
+    check(b.await(MessageType.ROOM_MEMBERS, m->m.getInt("roomId",-1)==sr && m.get("owner").equals("지은"))!=null,"owner designates 지은 as the next owner");
+    check(b.await(MessageType.SYSTEM, m->m.get("text").contains("지정"))!=null,"designation is announced");
+    // 지정 없이 나가면 방장 다음으로 들어온 사람이 방장 (민수가 지은보다 먼저 들어왔고, Dana는 다시 들어와 가장 늦다)
+    d.send(Message.of(MessageType.ROOM_JOIN).put("roomId",sr).put("password","pass1234")); d.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==sr);
+    e.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",sr));
+    check(b.await(MessageType.ROOM_MEMBERS, m->m.getInt("roomId",-1)==sr && m.get("owner").equals("민수"))!=null,"leaving without designating hands the room to the earliest remaining member");
+    // 비밀방은 서버를 다시 켠 뒤에 확인하려고 남겨 둔다 (민수와 Dana가 들어 있음)
+
     // 읽음 표시
     a.send(Message.of(MessageType.ROOM_CREATE).put("title","읽음방").put("max",3)); int rr=a.await(MessageType.ROOM_JOINED).getInt("roomId",-1);
     b.send(Message.of(MessageType.ROOM_JOIN).put("roomId",rr)); b.await(MessageType.ROOM_JOINED);
@@ -149,7 +189,15 @@ public class ServerSmokeTest {
     b.send(Message.of(MessageType.CHAT_READ).put("roomId",rr).put("seq",rseq));
     Message rd=a.await(MessageType.CHAT_READ, m->m.getInt("roomId",-1)==rr && m.getTable("reads").stream().anyMatch(r->r[0].equals("민수") && Long.parseLong(r[1])>=rseq));
     check(rd!=null,"read receipt broadcast to sender");
-    a.send(Message.of(MessageType.ROOM_LEAVE)); b.send(Message.of(MessageType.ROOM_LEAVE)); b.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==rr);
+    // 민수가 먼저 나가고 Alex가 마지막에 나간다 (둘이 동시에 나가면 처리 순서에 따라 방장이 바뀌어, 서버를 다시 켠 뒤 방장이 누구인지 정해지지 않는다)
+    b.send(Message.of(MessageType.ROOM_LEAVE)); b.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==rr);
+    // Alex는 읽음방에 남아 있는다: 서버를 껐다 켜도 방이 남는지 확인하려고 (마지막 사람이 나가면 방이 폭파되기 때문)
+    // 마지막 사람이 나가면 방이 폭파된다
+    e.send(Message.of(MessageType.ROOM_CREATE).put("title","임시방").put("max",2)); int tmpId=e.await(MessageType.ROOM_JOINED).getInt("roomId",-1);
+    e.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",tmpId));
+    check(e.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==tmpId)!=null,"last member leaves");
+    check(d.await(MessageType.ROOM_LIST, m->m.getTable("rooms").stream().noneMatch(r->r[1].equals("임시방")))!=null,"empty room is blown up when the last member leaves");
+    e.send(Message.of(MessageType.ROOM_JOIN).put("roomId",tmpId)); check(e.await(MessageType.ROOM_FAIL).get("reason").contains("존재하지"),"blown-up room cannot be joined");
 
     // 친구
     a.send(Message.of(MessageType.FRIEND_REQUEST).put("target","민수"));
@@ -194,16 +242,30 @@ public class ServerSmokeTest {
     check(jj.getInt("history",0)>=1,"chat history reloaded after restart");
     a2.send(Message.of(MessageType.CHAT_HISTORY_REQUEST).put("roomId",rr2).put("upTo",jj.getLong("historyUpTo",0)));
     check(a2.await(MessageType.CHAT_HISTORY, m->m.getTable("messages").stream().anyMatch(r->r[1].equals("읽었어?")))!=null,"old messages readable after restart");
-    a2.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",rr2)); a2.await(MessageType.ROOM_LEFT);
-    // 방장이 빈 방 삭제
+    // (읽음방에서는 나가지 않는다: 마지막 사람이 나가면 방이 폭파되므로 아래 폭파 테스트에 쓴다)
+    // 비밀방은 서버를 다시 켜도 비밀번호가 유지된다
+    Message rl3=a2.await(MessageType.ROOM_LIST, m->m.getTable("rooms").stream().anyMatch(r->r[1].equals("비밀방")));
+    String[] srRow=rl3.getTable("rooms").stream().filter(r->r[1].equals("비밀방")).findFirst().get();
+    check(srRow[5].equals("true"),"secret flag persists after restart");
+    int sr2=Integer.parseInt(srRow[0]);
+    a2.send(Message.of(MessageType.ROOM_JOIN).put("roomId",sr2).put("password","wrong99")); check(a2.await(MessageType.ROOM_FAIL).get("reason").contains("맞지 않"),"secret room password still enforced after restart");
+    a2.send(Message.of(MessageType.ROOM_JOIN).put("roomId",sr2).put("password","pass1234")); check(a2.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==sr2)!=null,"correct password still works after restart");
+    a2.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",sr2)); a2.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==sr2);
+
+    // 방장이 방 없애기: 다른 사람이 있으면 모두 내보내는 "방 폭파"
     C x2=new C("X2",19091); x2.join("Xavi");
-    x2.send(Message.of(MessageType.ROOM_DELETE).put("roomId",rr2)); check(x2.await(MessageType.ERROR).get("text").contains("방장만"),"non-owner cannot delete room");
+    x2.send(Message.of(MessageType.ROOM_DELETE).put("roomId",rr2)); check(x2.await(MessageType.ERROR).get("text").contains("방장만"),"non-owner cannot delete or blow up a room");
     x2.send(Message.of(MessageType.ROOM_JOIN).put("roomId",rr2)); x2.await(MessageType.ROOM_JOINED);
-    a2.send(Message.of(MessageType.ROOM_DELETE).put("roomId",rr2)); check(a2.await(MessageType.ERROR).get("text").contains("다른 사람"),"cannot delete room with others");
-    x2.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",rr2)); x2.await(MessageType.ROOM_LEFT);
     a2.send(Message.of(MessageType.ROOM_DELETE).put("roomId",rr2));
-    check(a2.await(MessageType.ROOM_LIST, m->m.getTable("rooms").stream().noneMatch(r->r[0].equals(String.valueOf(rr2))))!=null,"owner deletes empty room");
-    check(!Files.readString(data.resolve("rooms.tsv")).contains("읽음방"),"deleted room removed from file");
+    check(x2.await(MessageType.ROOM_DESTROYED, m->m.getInt("roomId",-1)==rr2 && m.get("title").equals("읽음방"))!=null,"blowing up a room tells everyone inside");
+    check(a2.await(MessageType.ROOM_LIST, m->m.getTable("rooms").stream().noneMatch(r->r[0].equals(String.valueOf(rr2))))!=null,"owner blows up a room with others inside");
+    check(!Files.readString(data.resolve("rooms.tsv")).contains("읽음방"),"blown-up room removed from file");
+    x2.send(Message.of(MessageType.CHAT).put("roomId",rr2).put("text","거기 있어?")); check(x2.await(MessageType.ERROR)!=null,"nobody can keep chatting in a blown-up room");
+    // 방장이 혼자 있는 방 삭제
+    a2.send(Message.of(MessageType.ROOM_CREATE).put("title","임시방").put("max",2)); int tmp=a2.await(MessageType.ROOM_JOINED).getInt("roomId",-1);
+    a2.send(Message.of(MessageType.ROOM_DELETE).put("roomId",tmp));
+    check(a2.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==tmp)!=null,"owner deleting their own room leaves it");
+    check(a2.await(MessageType.ROOM_LIST, m->m.getTable("rooms").stream().noneMatch(r->r[0].equals(String.valueOf(tmp))))!=null,"owner deletes a room they are alone in");
     // 친구에게는 채팅방 없이 1:1 대결 신청
     C d2=new C("D2",19091); d2.login("Dana"); C e2=new C("E2",19091); e2.login("지은");
     a2.send(Message.of(MessageType.GAME_INVITE).put("target","지은").put("game","TIC_TAC_TOE"));

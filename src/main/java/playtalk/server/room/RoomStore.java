@@ -12,12 +12,15 @@ import java.util.List;
 
 /**
  * 채팅방 목록 파일 (data/rooms.tsv). 서버를 껐다 켜도 만든 채팅방이 남아 있도록 한다.
- * 한 줄에 방 하나: id, 최대 인원, 방장, 제목 (탭으로 구분, 제목의 탭/줄바꿈은 \t \n으로 적는다).
+ * 한 줄에 방 하나: id, 최대 인원, 방장, 비밀번호 salt, 비밀번호 해시, 제목
+ * (탭으로 구분, 제목의 탭/줄바꿈은 \t \n으로 적는다. 공개방은 salt/해시가 비어 있다).
+ *
+ * <p>비밀방이 생기기 전 형식(id, 최대 인원, 방장, 제목 4칸)도 그대로 읽는다. 읽은 방은 공개방이 된다.
  */
 public class RoomStore {
 
-    /** 파일에서 읽은 방 정보 */
-    public record Saved(int id, int max, String owner, String title) {
+    /** 파일에서 읽은 방 정보. salt/hash가 비어 있으면 공개방 */
+    public record Saved(int id, int max, String owner, String title, String salt, String hash) {
     }
 
     private final Path file;
@@ -31,10 +34,15 @@ public class RoomStore {
         if (file == null || !Files.exists(file)) return out;
         try {
             for (String line : Files.readAllLines(file, Protocol.CHARSET)) {
-                String[] f = line.split("\t", 4);
-                if (f.length < 4) continue;
+                String[] f = line.split("\t", 6);
                 try {
-                    out.add(new Saved(Integer.parseInt(f[0]), Integer.parseInt(f[1]), unescape(f[2]), unescape(f[3])));
+                    if (f.length >= 6) {
+                        out.add(new Saved(Integer.parseInt(f[0]), Integer.parseInt(f[1]), unescape(f[2]),
+                                unescape(f[5]), f[3], f[4]));
+                    } else if (f.length == 4) { // 예전 형식
+                        out.add(new Saved(Integer.parseInt(f[0]), Integer.parseInt(f[1]), unescape(f[2]),
+                                unescape(f[3]), "", ""));
+                    }
                 } catch (NumberFormatException ignored) {
                 }
             }
@@ -49,7 +57,10 @@ public class RoomStore {
         StringBuilder sb = new StringBuilder();
         for (ChatRoom r : rooms) {
             sb.append(r.getId()).append('\t').append(r.getMaxUsers()).append('\t')
-                    .append(escape(r.getOwner())).append('\t').append(escape(r.getTitle())).append('\n');
+                    .append(escape(r.getOwner())).append('\t')
+                    .append(r.isSecret() ? r.passwordSalt() : "").append('\t')
+                    .append(r.isSecret() ? r.passwordHash() : "").append('\t')
+                    .append(escape(r.getTitle())).append('\n');
         }
         try {
             if (file.getParent() != null) Files.createDirectories(file.getParent());

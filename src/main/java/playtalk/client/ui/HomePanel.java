@@ -2,6 +2,7 @@ package playtalk.client.ui;
 
 import playtalk.client.ui.components.Avatar;
 import playtalk.client.ui.components.FlatButton;
+import playtalk.client.ui.components.LockIcon;
 import playtalk.client.ui.components.RoundedPanel;
 import playtalk.common.Message;
 
@@ -190,12 +191,15 @@ public class HomePanel extends JPanel {
             FlatButton join = small(full ? "가득 참" : "입장", full ? FlatButton.Style.GHOST : FlatButton.Style.SECONDARY);
             join.setEnabled(!full);
             join.addActionListener(e -> onJoinRoom.accept(id));
-            JLabel icon = new JLabel("#");
+            boolean secret = r.length > 5 && Boolean.parseBoolean(r[5]);
+            JLabel icon = new JLabel(secret ? "" : "#");
             icon.setFont(Theme.bold(20));
             icon.setForeground(Theme.PRIMARY);
+            if (secret) icon.setIcon(new LockIcon(22, Theme.PRIMARY)); // 비밀방은 # 대신 자물쇠
             icon.setPreferredSize(new Dimension(36, 36));
             icon.setHorizontalAlignment(JLabel.CENTER);
-            roomCards.add(card(icon, r[1], current + "/" + max + "명 · 방장 " + r[4], Theme.TEXT_SUBTLE, join));
+            roomCards.add(card(icon, r[1], (secret ? "비밀방 · " : "") + current + "/" + max + "명 · 방장 " + r[4],
+                    Theme.TEXT_SUBTLE, join));
         }
         FlatButton create = small("+ 새 채팅방", FlatButton.Style.SOFT);
         create.addActionListener(e -> onCreateRoom.run());

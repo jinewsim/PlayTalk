@@ -36,13 +36,20 @@ public class RoomManager {
     private final List<BiConsumer<ClientHandler, ChatRoom>> leaveListeners = new CopyOnWriteArrayList<>();
     private int nextId = 1;
     private final RoomStore store;
+    /** 서버가 꺼지는 중이면 true: 연결이 끊겨도 방에서 빼지 않는다 (마지막 사람이 빠져 방이 폭파되는 것을 막는다) */
+    private volatile boolean shuttingDown;
+
+    /** 서버를 끄기 시작할 때 호출 */
+    public void beginShutdown() {
+        shuttingDown = true;
+    }
 
     /** 저장된 채팅방을 불러온다 (사람은 아무도 없는 상태로 다시 열린다) */
     public RoomManager(PlayTalkServer server, RoomStore store) {
         this.server = server;
         this.store = store;
         for (RoomStore.Saved s : store.load()) {
-            rooms.put(s.id(), new ChatRoom(s.id(), s.title(), s.max(), s.owner()));
+            rooms.put(s.id(), new ChatRoom(s.id(), s.title(), s.max(), s.owner(), s.salt(), s.hash()));
             nextId = Math.max(nextId, s.id() + 1);
         }
         // 목록 파일이 지워졌어도 예전 대화 파일과 번호가 겹치지 않게 한다
@@ -60,6 +67,7 @@ public class RoomManager {
         router.on(MessageType.ROOM_JOIN, this::handleJoin);
         router.on(MessageType.ROOM_LEAVE, this::handleLeave);
         router.on(MessageType.ROOM_DELETE, this::handleDelete);
+        router.on(MessageType.ROOM_KICK, this::handleKick);
         router.on(MessageType.CHAT, this::handleChat);
         router.on(MessageType.CHAT_HISTORY_REQUEST, this::handleHistory);
         router.on(MessageType.CHAT_READ, this::handleRead);
@@ -83,15 +91,29 @@ public class RoomManager {
             fail(user, "최대 인원은 " + Protocol.ROOM_MIN_USERS + "~" + Protocol.ROOM_MAX_USERS + "명으로 설정하세요.");
             return;
         }
+        boolean secret = msg.getBoolean("secret");
+        String[] saltAndHash = null;
+        if (secret) {
+            String password = msg.get("password");
+            String problem = Protocol.validateRoomPassword(password);
+            if (problem != null) {
+                fail(user, problem);
+                return;
+            }
+            saltAndHash = RoomPassword.create(password);
+        }
         ChatRoom room;
         synchronized (this) {
-            room = new ChatRoom(nextId++, title, max, user.nickname());
+            room = secret
+                    ? new ChatRoom(nextId++, title, max, user.nickname(), saltAndHash[0], saltAndHash[1])
+                    : new ChatRoom(nextId++, title, max, user.nickname());
             rooms.put(room.getId(), room);
             room.add(user);
             user.addRoom(room);
             saveRooms();
         }
-        Log.info("방 생성 #%d '%s' (최대 %d명, 방장 %s)", room.getId(), title, max, user.nickname());
+        Log.info("방 생성 #%d '%s' (%s, 최대 %d명, 방장 %s)", room.getId(), title,
+                secret ? "비밀방" : "공개방", max, user.nickname());
         afterJoin(user, room);
     }
 
@@ -106,6 +128,12 @@ public class RoomManager {
             }
             if (user.isIn(target)) {
                 return; // 이미 참여 중 (화면 전환은 클라이언트가 한다)
+            }
+            // 비밀방은 비밀번호가 맞아야 들어갈 수 있다 (방장 본인은 비밀번호를 이미 알고 있으므로 건너뛴다)
+            if (target.isSecret() && !user.nickname().equals(target.getOwner())
+                    && !target.checkPassword(msg.get("password"))) {
+                fail(user, msg.get("password").isEmpty() ? "비밀 채팅방이에요. 비밀번호를 입력하세요." : "비밀번호가 맞지 않습니다.");
+                return;
             }
             if (target.isFull()) {
                 fail(user, "채팅방 인원이 가득 찼습니다. (" + target.size() + "/" + target.getMaxUsers() + ")");
@@ -127,11 +155,14 @@ public class RoomManager {
         return id < 0 && mine.size() == 1 ? mine.get(0) : null;
     }
 
-    /** 방장만, 다른 사람이 아무도 없을 때만 삭제할 수 있다 (방장 자신은 들어가 있어도 된다) */
+    /**
+     * 방장만 채팅방을 없앨 수 있다. 다른 참여자가 있으면 모두 내보내는 "방 폭파"가 된다.
+     * 내보내진 사람에게는 ROOM_DESTROYED, 방장 본인에게는 (방 안에 있었다면) ROOM_LEFT를 보낸다.
+     */
     private void handleDelete(ClientHandler user, Message msg) {
         int roomId = msg.getInt("roomId", -1);
         ChatRoom room;
-        boolean wasIn;
+        List<ClientHandler> removed = new ArrayList<>();
         synchronized (this) {
             room = rooms.get(roomId);
             if (room == null) {
@@ -139,35 +170,71 @@ public class RoomManager {
                 return;
             }
             if (!user.nickname().equals(room.getOwner())) {
-                user.sendError("방장만 채팅방을 삭제할 수 있습니다.");
+                user.sendError("방장만 채팅방을 삭제하거나 폭파할 수 있습니다.");
                 return;
             }
             for (ClientHandler m : room.members()) {
-                if (m != user) {
-                    user.sendError("다른 사람이 있는 채팅방은 삭제할 수 없습니다.");
-                    return;
-                }
-            }
-            wasIn = user.isIn(room);
-            if (wasIn) {
-                room.remove(user);
-                user.removeRoom(room);
+                room.remove(m);
+                m.removeRoom(room);
+                removed.add(m);
             }
             rooms.remove(roomId);
             saveRooms();
         }
         server.chatHistory().closeRoom(roomId);
-        Log.info("방 삭제 #%d '%s' (방장 %s)", roomId, room.getTitle(), user.nickname());
-        if (wasIn) {
-            user.send(Message.of(MessageType.ROOM_LEFT).put("roomId", roomId));
-            for (BiConsumer<ClientHandler, ChatRoom> l : leaveListeners) l.accept(user, room);
+        int others = (int) removed.stream().filter(m -> m != user).count();
+        Log.info("방 %s #%d '%s' (방장 %s, 내보낸 사람 %d명)", others > 0 ? "폭파" : "삭제",
+                roomId, room.getTitle(), user.nickname(), others);
+        for (ClientHandler m : removed) {
+            if (m == user) {
+                m.send(Message.of(MessageType.ROOM_LEFT).put("roomId", roomId));
+            } else {
+                m.send(Message.of(MessageType.ROOM_DESTROYED).put("roomId", roomId).put("title", room.getTitle()));
+            }
+            for (BiConsumer<ClientHandler, ChatRoom> l : leaveListeners) l.accept(m, room);
         }
         broadcastRoomList();
     }
 
+    /** 방장이 참여자를 강제퇴장시킨다 (공개방, 비밀방 모두). 방장 자신은 대상이 될 수 없다 */
+    private void handleKick(ClientHandler user, Message msg) {
+        ChatRoom room = roomOf(user, msg);
+        if (room == null) {
+            user.sendError("채팅방에 먼저 입장하세요.");
+            return;
+        }
+        String targetName = msg.get("target");
+        ClientHandler target;
+        synchronized (this) {
+            if (!user.isIn(room)) return;
+            if (!user.nickname().equals(room.getOwner())) {
+                user.sendError("방장만 강제퇴장시킬 수 있습니다.");
+                return;
+            }
+            target = room.find(targetName);
+            if (target == null) {
+                user.sendError("그 사람은 이 방에 없습니다.");
+                return;
+            }
+            if (target == user) {
+                user.sendError("자기 자신은 강제퇴장시킬 수 없습니다. 나가려면 '나가기'를 누르세요.");
+                return;
+            }
+            room.remove(target);
+            target.removeRoom(room);
+        }
+        Log.info("강제퇴장 #%d '%s': %s (방장 %s)", room.getId(), room.getTitle(), target.nickname(), user.nickname());
+        target.send(Message.of(MessageType.ROOM_KICKED).put("roomId", room.getId()).put("title", room.getTitle()));
+        room.broadcast(Message.of(MessageType.SYSTEM).put("roomId", room.getId())
+                .put("text", target.nickname() + " 님이 방장에 의해 강제퇴장되었습니다."));
+        broadcastMembers(room);
+        broadcastRoomList();
+        for (BiConsumer<ClientHandler, ChatRoom> l : leaveListeners) l.accept(target, room);
+    }
+
     private void handleLeave(ClientHandler user, Message msg) {
         if (msg.has("roomId")) {
-            leave(user, roomOf(user, msg));
+            leave(user, roomOf(user, msg), msg.get("newOwner").trim());
         } else {
             leaveAll(user);
         }
@@ -223,6 +290,7 @@ public class RoomManager {
                 .put("title", room.getTitle())
                 .put("max", room.getMaxUsers())
                 .put("owner", room.getOwner())
+                .put("secret", room.isSecret())
                 .put("history", server.chatHistory().recent(room.getId(), upToNow, HISTORY_LIMIT).size())
                 .put("historyUpTo", upToNow));
         server.games().sendLobbyState(user, room);
@@ -234,33 +302,70 @@ public class RoomManager {
 
     /** 참여 중인 모든 방에서 나간다 (연결 끊김, ROOM_LEAVE에 roomId가 없을 때) */
     public void leaveAll(ClientHandler user) {
+        if (shuttingDown) return;
         for (ChatRoom r : user.getRooms()) leave(user, r);
+    }
+
+    /** 그 방에서 그냥 나간다 (방장이면 다음에 들어온 사람이 방장이 된다) */
+    public void leave(ClientHandler user, ChatRoom room) {
+        leave(user, room, "");
     }
 
     /**
      * 그 방에서 나간다. 방장이 나가면 남은 사람에게 넘긴다.
-     * 사람이 없어도 방은 지우지 않는다 (서버를 껐다 켜도 남아 있도록 파일에 저장된다).
+     * 방장이 {@code requestedOwner}로 사람을 지정했으면 그 사람이, 지정하지 않았으면 방장 다음으로
+     * 먼저 들어온 사람이 새 방장이 된다. 지정한 사람이 방에 없으면 나가지 않고 오류만 알린다.
+     * 마지막 사람이 나가 방이 비면 방은 폭파(삭제)된다. 서버를 끌 때는 사람을 빼지 않으므로 방이 그대로 남는다.
      */
-    public void leave(ClientHandler user, ChatRoom room) {
+    private void leave(ClientHandler user, ChatRoom room, String requestedOwner) {
         if (room == null) return;
         boolean empty;
+        boolean destroyed = false;
         String newOwner = null;
+        boolean designated = false;
         synchronized (this) {
             if (!user.isIn(room)) return;
+            boolean wasOwner = user.nickname().equals(room.getOwner());
+            ClientHandler chosen = null;
+            if (!requestedOwner.isEmpty()) {
+                if (!wasOwner) {
+                    user.sendError("방장만 다음 방장을 지정할 수 있습니다.");
+                    return;
+                }
+                chosen = room.find(requestedOwner);
+                if (chosen == null || chosen == user) {
+                    user.sendError("방장으로 지정한 사람이 이 방에 없습니다.");
+                    return;
+                }
+            }
             room.remove(user);
             user.removeRoom(room);
             empty = room.size() == 0;
-            if (!empty && user.nickname().equals(room.getOwner())) {
-                newOwner = room.members().get(0).nickname();
+            if (empty) { // 마지막 사람이 나가면 방이 폭파된다
+                rooms.remove(room.getId());
+                saveRooms();
+                destroyed = true;
+            }
+            if (!empty && wasOwner) {
+                ClientHandler next = chosen != null ? chosen : room.members().get(0);
+                newOwner = next.nickname();
+                designated = chosen != null;
                 room.setOwner(newOwner);
                 saveRooms();
             }
         }
         user.send(Message.of(MessageType.ROOM_LEFT).put("roomId", room.getId()));
+        if (destroyed) {
+            server.chatHistory().closeRoom(room.getId());
+            Log.info("방 폭파 #%d '%s' (마지막 사람 %s 퇴장)", room.getId(), room.getTitle(), user.nickname());
+        }
         if (!empty) {
             room.broadcast(Message.of(MessageType.SYSTEM).put("roomId", room.getId()).put("text", user.nickname() + " 님이 퇴장했습니다."));
             if (newOwner != null) {
-                room.broadcast(Message.of(MessageType.SYSTEM).put("roomId", room.getId()).put("text", newOwner + " 님이 새 방장이 되었습니다."));
+                String text = designated
+                        ? user.nickname() + " 님이 " + newOwner + " 님을 새 방장으로 지정했습니다."
+                        : newOwner + " 님이 새 방장이 되었습니다.";
+                room.broadcast(Message.of(MessageType.SYSTEM).put("roomId", room.getId()).put("text", text));
             }
             broadcastMembers(room);
         }
@@ -290,7 +395,8 @@ public class RoomManager {
             for (ChatRoom r : rooms.values()) {
                 rows.add(new String[]{
                         String.valueOf(r.getId()), r.getTitle(),
-                        String.valueOf(r.size()), String.valueOf(r.getMaxUsers()), r.getOwner()});
+                        String.valueOf(r.size()), String.valueOf(r.getMaxUsers()), r.getOwner(),
+                        String.valueOf(r.isSecret())});
             }
         }
         return Message.of(MessageType.ROOM_LIST).putTable("rooms", rows);

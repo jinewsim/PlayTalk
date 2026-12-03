@@ -49,6 +49,9 @@ public class FriendPanel extends JPanel {
     private final Consumer<String> onRemove;
     private Consumer<String> onChallenge = n -> { };
     private IntConsumer onReceivedCountChanged = n -> { };
+    private Runnable onListChanged = () -> { };
+    /** 이미 친구이거나, 친구 요청을 주고받는 중인 닉네임 (방 참여자 목록에서 + 버튼을 숨기는 데 쓴다) */
+    private java.util.Set<String> related = java.util.Set.of();
 
     private final JTextField input = new JTextField();
     private final JLabel noticeLabel = new JLabel(" ");
@@ -114,6 +117,16 @@ public class FriendPanel extends JPanel {
         this.onReceivedCountChanged = listener;
     }
 
+    /** 친구 목록이나 요청 상태가 바뀔 때 호출 */
+    public void setOnListChanged(Runnable listener) {
+        this.onListChanged = listener;
+    }
+
+    /** 이미 친구이거나 친구 요청을 보냈거나 받은 상대인지 (그러면 다시 친구 추가를 할 필요가 없다) */
+    public boolean isFriendOrPending(String nickname) {
+        return related.contains(nickname);
+    }
+
     /** FRIEND_LIST 수신 */
     public void setFriendList(Message msg) {
         List<Friend> friends = new ArrayList<>();
@@ -152,6 +165,10 @@ public class FriendPanel extends JPanel {
 
     private void setFriendList(List<Friend> friends, List<String> received, List<String> sent) {
         content.removeAll();
+        java.util.Set<String> names = new java.util.HashSet<>(received);
+        names.addAll(sent);
+        friends.forEach(f -> names.add(f.nickname()));
+        related = names;
 
         if (!received.isEmpty()) {
             content.add(section("받은 요청  " + received.size(), Theme.PRIMARY_DARK));
@@ -190,6 +207,7 @@ public class FriendPanel extends JPanel {
         content.revalidate();
         content.repaint();
         onReceivedCountChanged.accept(received.size());
+        onListChanged.run();
     }
 
     private JComponent friendRow(Friend f) {

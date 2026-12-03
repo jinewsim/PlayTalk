@@ -2,6 +2,7 @@ package playtalk.client.ui;
 
 import playtalk.client.ui.components.Avatar;
 import playtalk.client.ui.components.FlatButton;
+import playtalk.client.ui.components.LockIcon;
 import playtalk.client.ui.components.RoundedPanel;
 import playtalk.common.Message;
 
@@ -25,7 +26,8 @@ import java.util.function.IntConsumer;
 /** 왼쪽 사이드바: 내 프로필 + 채팅방 목록 + 방 만들기 (디스코드의 채널 목록 자리). */
 public class RoomListPanel extends JPanel {
 
-    public record RoomItem(int id, String title, int current, int max, String owner) {
+    /** secret: 비밀방 (입장할 때 비밀번호가 필요하다. 방장은 제외) */
+    public record RoomItem(int id, String title, int current, int max, String owner, boolean secret) {
         boolean isFull() {
             return current >= max;
         }
@@ -36,11 +38,14 @@ public class RoomListPanel extends JPanel {
     private final JLabel countLabel = new JLabel();
     private final JLabel statsLabel = new JLabel("전적 불러오는 중...");
     private int currentRoomId = -1;
+    /** 마우스가 올라가 있는 줄 (없으면 -1). 그 줄의 색을 바꿔 보여 준다 */
+    private int hoverIndex = -1;
     /** 내가 참여 중인 방 id와, 보고 있지 않은 방의 안 읽은 채팅 수 */
     private java.util.Set<Integer> joinedRooms = java.util.Set.of();
     private java.util.Map<Integer, Integer> unread = java.util.Map.of();
     private final String me;
     private IntConsumer onDelete = id -> { };
+    private IntConsumer onLeave = id -> { };
 
     public RoomListPanel(String nickname, IntConsumer onJoin, Runnable onCreate, Runnable onStats) {
         super(new BorderLayout());
@@ -94,7 +99,20 @@ public class RoomListPanel extends JPanel {
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.setBackground(Theme.SURFACE_LOW);
         list.setFixedCellHeight(40);
+        list.addMouseMotionListener(new MouseAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                int idx = list.locationToIndex(e.getPoint());
+                if (idx >= 0 && !list.getCellBounds(idx, idx).contains(e.getPoint())) idx = -1;
+                setHover(idx);
+            }
+        });
         list.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseExited(MouseEvent e) {
+                setHover(-1);
+            }
+
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (javax.swing.SwingUtilities.isRightMouseButton(e)) return;
@@ -110,16 +128,18 @@ public class RoomListPanel extends JPanel {
                 int idx = list.locationToIndex(e.getPoint());
                 if (idx < 0 || !list.getCellBounds(idx, idx).contains(e.getPoint())) return;
                 RoomItem room = model.get(idx);
-                if (!room.owner().equals(me)) return; // 방장인 방에서만 메뉴를 띄운다
+                if (!joinedRooms.contains(room.id())) return; // 방에 없으면 메뉴를 띄우지 않는다 (입장은 클릭으로)
                 javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
-                javax.swing.JMenuItem delete = new javax.swing.JMenuItem("채팅방 삭제");
-                if (canDelete(room)) {
-                    delete.addActionListener(ev -> onDelete.accept(room.id()));
-                } else {
-                    delete.setEnabled(false);
-                    delete.setToolTipText("다른 사람이 있는 방은 삭제할 수 없어요");
+                // 방에 있으면 "채팅방 나가기", 방장이면 거기에 "채팅방 폭파"가 더 붙는다
+                if (room.owner().equals(me)) {
+                    javax.swing.JMenuItem blow = new javax.swing.JMenuItem("채팅방 폭파");
+                    blow.setForeground(Theme.ERROR);
+                    blow.addActionListener(ev -> onDelete.accept(room.id()));
+                    menu.add(blow);
                 }
-                menu.add(delete);
+                javax.swing.JMenuItem leave = new javax.swing.JMenuItem("채팅방 나가기");
+                leave.addActionListener(ev -> onLeave.accept(room.id()));
+                menu.add(leave);
                 menu.show(list, e.getX(), e.getY());
             }
         });
@@ -144,26 +164,33 @@ public class RoomListPanel extends JPanel {
         add(bottom, BorderLayout.SOUTH);
     }
 
+    private void setHover(int idx) {
+        if (idx == hoverIndex) return;
+        hoverIndex = idx;
+        list.setCursor(Cursor.getPredefinedCursor(idx < 0 ? Cursor.DEFAULT_CURSOR : Cursor.HAND_CURSOR));
+        list.repaint();
+    }
+
     /** ROOM_LIST 수신 */
     public void setRooms(Message msg) {
         model.clear();
         for (String[] r : msg.getTable("rooms")) {
             model.addElement(new RoomItem(Integer.parseInt(r[0]), r[1],
-                    Integer.parseInt(r[2]), Integer.parseInt(r[3]), r[4]));
+                    Integer.parseInt(r[2]), Integer.parseInt(r[3]), r[4],
+                    r.length > 5 && Boolean.parseBoolean(r[5])));
         }
         countLabel.setText(model.size() + "개");
         list.repaint();
     }
 
-    /** 방장이 방 삭제를 고르면 호출 (roomId) */
-    public void setOnDelete(IntConsumer onDelete) {
-        this.onDelete = onDelete;
+    /** 우클릭 메뉴에서 "채팅방 나가기"를 고르면 호출 (roomId) */
+    public void setOnLeave(IntConsumer onLeave) {
+        this.onLeave = onLeave;
     }
 
-    /** 내가 방장이고, 방에 아무도 없거나 나 혼자 있으면 삭제할 수 있다 */
-    private boolean canDelete(RoomItem room) {
-        return room.owner().equals(me)
-                && (room.current() == 0 || (room.current() == 1 && joinedRooms.contains(room.id())));
+    /** 방장이 방 폭파를 고르면 호출 (roomId) */
+    public void setOnDelete(IntConsumer onDelete) {
+        this.onDelete = onDelete;
     }
 
     /** 방 목록에서 id로 방 정보를 찾는다 (없으면 null) */
@@ -230,6 +257,9 @@ public class RoomListPanel extends JPanel {
             name.setText("# " + room.title());
             name.setFont(current || joined ? Theme.bold(13) : Theme.font(13));
             name.setForeground(current ? Theme.PRIMARY_DARK : joined ? Theme.TEXT : Theme.TEXT_MUTED);
+            // 비밀방은 이름 앞에 자물쇠를 붙인다
+            name.setIcon(room.secret() ? new LockIcon(14, Theme.TEXT_SUBTLE) : null);
+            name.setIconTextGap(5);
             badge.setVisible(news > 0); // 안 읽은 메시지가 있으면 인원 숫자 앞에 작은 배지
             if (news > 0) badge.setNumber(news);
             if (room.isFull() && !joined) {
@@ -239,8 +269,11 @@ public class RoomListPanel extends JPanel {
                 count.setText(room.current() + "/" + room.max());
                 count.setForeground(current ? Theme.PRIMARY_DARK : Theme.TEXT_SUBTLE);
             }
-            cell.setBackground(current ? Theme.SURFACE_HIGH : Theme.SURFACE_LOW);
-            cell.setToolTipText("방장: " + room.owner());
+            // 마우스를 올린 줄은 색이 바뀐다 (지금 보는 방은 평소에도 진하므로 한 단계 더 진하게)
+            java.awt.Color bg = current ? Theme.SURFACE_HIGH : Theme.SURFACE_LOW;
+            if (index == hoverIndex) bg = current ? new java.awt.Color(0xCADBFF) : Theme.SURFACE_HIGH;
+            cell.setBackground(bg);
+            cell.setToolTipText((room.secret() ? "비밀방 · " : "") + "방장: " + room.owner());
             return cell;
         }
     }
