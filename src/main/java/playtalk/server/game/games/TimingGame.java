@@ -21,6 +21,7 @@ import java.util.Map;
  *
  * <pre>
  * GAME_START : target(ms), visibleMs, countdown(초)
+ *              (관전자: + phase(COUNTDOWN/RUNNING), count 또는 elapsedMs, stopped(목록))
  * GAME_STATE : event=COUNTDOWN, count
  *              event=RUNNING
  *              event=STOPPED, nickname                 (기록은 끝날 때 공개)
@@ -39,6 +40,7 @@ public class TimingGame extends GameSession {
     private final Map<Participant, Long> records = new LinkedHashMap<>();
     private long startedAt;
     private boolean running;
+    private long createdAt;
     private GameContext.Cancellable timeout;
 
     public TimingGame(String id, List<Participant> players, GameContext context) {
@@ -52,6 +54,7 @@ public class TimingGame extends GameSession {
 
     @Override
     public void start() {
+        createdAt = System.currentTimeMillis();
         for (int i = 0; i < COUNTDOWN; i++) {
             final int count = COUNTDOWN - i;
             schedule(() -> broadcast(state().put("event", "COUNTDOWN").put("count", count)), i * 1000L);
@@ -64,6 +67,22 @@ public class TimingGame extends GameSession {
         startedAt = System.nanoTime();
         broadcast(state().put("event", "RUNNING"));
         timeout = schedule(this::resolve, TARGET_MS + GRACE_MS);
+    }
+
+    /** 관전자: 지금 단계(COUNTDOWN/RUNNING), 카운트다운 숫자 또는 지난 시간, STOP을 누른 사람들 */
+    @Override
+    public void fillSpectateMessage(Message start) {
+        if (running) {
+            start.put("phase", "RUNNING").put("elapsedMs", (System.nanoTime() - startedAt) / 1_000_000);
+        } else {
+            long sinceStart = System.currentTimeMillis() - createdAt;
+            start.put("phase", "COUNTDOWN").put("count", Math.max(1, COUNTDOWN - (int) (sinceStart / 1000)));
+        }
+        List<String> stopped = new ArrayList<>();
+        for (Participant p : players) {
+            if (records.containsKey(p) || !active.contains(p)) stopped.add(p.nickname());
+        }
+        start.putList("stopped", stopped);
     }
 
     @Override

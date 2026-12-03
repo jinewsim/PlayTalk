@@ -135,6 +135,7 @@ public class PlayTalkServer {
         client.send(rooms.roomListMessage());
         broadcastUserList();
         friends.onLogin(client);
+        rooms.restoreRooms(client); // 서버가 꺼지기 전에 있던 방으로 돌아간다
     }
 
     /**

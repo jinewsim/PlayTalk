@@ -17,6 +17,8 @@ public final class Protocol {
     public static final int ROOM_MIN_USERS = 2;
     public static final int ROOM_MAX_USERS = 5;
     public static final int CHAT_MAX_LENGTH = 500;
+    /** 게임 중 채팅 한 줄 최대 길이 */
+    public static final int GAME_CHAT_MAX_LENGTH = 200;
 
     /** 1:1 게임 초대 응답 제한 시간(초) */
     public static final int INVITE_TIMEOUT_SECONDS = 15;
@@ -24,6 +26,8 @@ public final class Protocol {
     /** 사용자 상태 (ROOM_MEMBERS 의 status 값) */
     public static final String STATUS_IDLE = "IDLE";
     public static final String STATUS_IN_GAME = "IN_GAME";
+    /** 서버가 다시 켜진 뒤 아직 다시 접속하지 않은 방 참여자 (자리는 그대로 남아 있다) */
+    public static final String STATUS_OFFLINE = "OFFLINE";
 
     /** 게임 결과 (GAME_END 의 outcome 값) */
     public static final String OUTCOME_WIN = "WIN";

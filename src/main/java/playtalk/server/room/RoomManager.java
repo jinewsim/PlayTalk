@@ -44,7 +44,10 @@ public class RoomManager {
         shuttingDown = true;
     }
 
-    /** 저장된 채팅방을 불러온다 (사람은 아무도 없는 상태로 다시 열린다) */
+    /**
+     * 저장된 채팅방을 불러온다. 서버가 꺼질 때 방에 있던 사람들은 "다시 접속하기를 기다리는 참여자"로 남아 있다가,
+     * 다시 로그인하면 자동으로 그 방에 들어온다 ({@link #restoreRooms}).
+     */
     public RoomManager(PlayTalkServer server, RoomStore store) {
         this.server = server;
         this.store = store;
@@ -52,6 +55,18 @@ public class RoomManager {
             rooms.put(s.id(), new ChatRoom(s.id(), s.title(), s.max(), s.owner(), s.salt(), s.hash()));
             nextId = Math.max(nextId, s.id() + 1);
         }
+        int waiting = 0;
+        for (Map.Entry<Integer, List<String>> e : store.loadMembers().entrySet()) {
+            ChatRoom room = rooms.get(e.getKey());
+            if (room == null) continue;
+            for (String nickname : e.getValue()) {
+                if (server.accounts().exists(nickname) && !room.isFull()) {
+                    room.addAway(nickname);
+                    waiting++;
+                }
+            }
+        }
+        if (waiting > 0) Log.info("다시 접속하면 방으로 돌아갈 참여자 %d명", waiting);
         // 목록 파일이 지워졌어도 예전 대화 파일과 번호가 겹치지 않게 한다
         nextId = Math.max(nextId, server.chatHistory().maxRoomId() + 1);
         if (!rooms.isEmpty()) Log.info("저장된 채팅방 %d개 불러옴", rooms.size());
@@ -141,6 +156,7 @@ public class RoomManager {
             }
             target.add(user);
             user.addRoom(target);
+            saveRooms();
         }
         afterJoin(user, target);
     }
@@ -178,6 +194,7 @@ public class RoomManager {
                 m.removeRoom(room);
                 removed.add(m);
             }
+            room.clearAway();
             rooms.remove(roomId);
             saveRooms();
         }
@@ -211,25 +228,32 @@ public class RoomManager {
                 user.sendError("방장만 강제퇴장시킬 수 있습니다.");
                 return;
             }
-            target = room.find(targetName);
-            if (target == null) {
-                user.sendError("그 사람은 이 방에 없습니다.");
-                return;
-            }
-            if (target == user) {
+            if (targetName.equals(user.nickname())) {
                 user.sendError("자기 자신은 강제퇴장시킬 수 없습니다. 나가려면 '나가기'를 누르세요.");
                 return;
             }
-            room.remove(target);
-            target.removeRoom(room);
+            target = room.find(targetName);
+            if (target == null && !room.removeAway(targetName)) { // 다시 접속을 기다리는 사람도 내보낼 수 있다
+                user.sendError("그 사람은 이 방에 없습니다.");
+                return;
+            }
+            if (target != null) {
+                room.remove(target);
+                target.removeRoom(room);
+            }
+            saveRooms();
         }
-        Log.info("강제퇴장 #%d '%s': %s (방장 %s)", room.getId(), room.getTitle(), target.nickname(), user.nickname());
-        target.send(Message.of(MessageType.ROOM_KICKED).put("roomId", room.getId()).put("title", room.getTitle()));
+        Log.info("강제퇴장 #%d '%s': %s (방장 %s)", room.getId(), room.getTitle(), targetName, user.nickname());
+        if (target != null) {
+            target.send(Message.of(MessageType.ROOM_KICKED).put("roomId", room.getId()).put("title", room.getTitle()));
+        }
         room.broadcast(Message.of(MessageType.SYSTEM).put("roomId", room.getId())
-                .put("text", target.nickname() + " 님이 방장에 의해 강제퇴장되었습니다."));
+                .put("text", targetName + " 님이 방장에 의해 강제퇴장되었습니다."));
         broadcastMembers(room);
         broadcastRoomList();
-        for (BiConsumer<ClientHandler, ChatRoom> l : leaveListeners) l.accept(target, room);
+        if (target != null) {
+            for (BiConsumer<ClientHandler, ChatRoom> l : leaveListeners) l.accept(target, room);
+        }
     }
 
     private void handleLeave(ClientHandler user, Message msg) {
@@ -284,6 +308,11 @@ public class RoomManager {
     // ------------------------------------------------------------------ join / leave
 
     private void afterJoin(ClientHandler user, ChatRoom room) {
+        afterJoin(user, room, false);
+    }
+
+    /** @param restored 서버가 다시 켜진 뒤 다시 로그인해 원래 방으로 돌아온 경우 */
+    private void afterJoin(ClientHandler user, ChatRoom room, boolean restored) {
         long upToNow = server.chatHistory().lastSeq(room.getId()); // 이 번호까지가 "들어오기 전 대화"
         user.send(Message.of(MessageType.ROOM_JOINED)
                 .put("roomId", room.getId())
@@ -292,12 +321,34 @@ public class RoomManager {
                 .put("owner", room.getOwner())
                 .put("secret", room.isSecret())
                 .put("history", server.chatHistory().recent(room.getId(), upToNow, HISTORY_LIMIT).size())
-                .put("historyUpTo", upToNow));
+                .put("historyUpTo", upToNow)
+                .put("restored", restored));
         server.games().sendLobbyState(user, room);
         user.send(room.readMessage()); // 지금까지의 읽음 상태 // 이미 열려 있는 대기실이 있으면 알려 준다
-        room.broadcast(Message.of(MessageType.SYSTEM).put("roomId", room.getId()).put("text", user.nickname() + " 님이 입장했습니다."));
+        room.broadcast(Message.of(MessageType.SYSTEM).put("roomId", room.getId()).put("text",
+                user.nickname() + (restored ? " 님이 다시 접속했습니다." : " 님이 입장했습니다.")));
         broadcastMembers(room);
         broadcastRoomList();
+    }
+
+    /**
+     * 로그인 직후 호출: 서버가 꺼지기 전에 참여하고 있던 방들에 자동으로 다시 들어간다.
+     * @return 다시 들어간 방 수
+     */
+    public int restoreRooms(ClientHandler user) {
+        List<ChatRoom> back = new ArrayList<>();
+        synchronized (this) {
+            for (ChatRoom r : rooms.values()) {
+                if (r.removeAway(user.nickname())) {
+                    r.add(user);
+                    user.addRoom(r);
+                    back.add(r);
+                }
+            }
+        }
+        for (ChatRoom r : back) afterJoin(user, r, true);
+        if (!back.isEmpty()) Log.info("%s 님이 채팅방 %d개로 돌아옴", user.nickname(), back.size());
+        return back.size();
     }
 
     /** 참여 중인 모든 방에서 나간다 (연결 끊김, ROOM_LEAVE에 roomId가 없을 때) */
@@ -326,33 +377,33 @@ public class RoomManager {
         synchronized (this) {
             if (!user.isIn(room)) return;
             boolean wasOwner = user.nickname().equals(room.getOwner());
-            ClientHandler chosen = null;
+            String chosen = null;
             if (!requestedOwner.isEmpty()) {
                 if (!wasOwner) {
                     user.sendError("방장만 다음 방장을 지정할 수 있습니다.");
                     return;
                 }
-                chosen = room.find(requestedOwner);
-                if (chosen == null || chosen == user) {
+                // 다시 접속을 기다리는 사람도 방장으로 지정할 수 있다
+                boolean present = room.find(requestedOwner) != null || room.isAway(requestedOwner);
+                if (!present || requestedOwner.equals(user.nickname())) {
                     user.sendError("방장으로 지정한 사람이 이 방에 없습니다.");
                     return;
                 }
+                chosen = requestedOwner;
             }
             room.remove(user);
             user.removeRoom(room);
             empty = room.size() == 0;
             if (empty) { // 마지막 사람이 나가면 방이 폭파된다
                 rooms.remove(room.getId());
-                saveRooms();
                 destroyed = true;
             }
             if (!empty && wasOwner) {
-                ClientHandler next = chosen != null ? chosen : room.members().get(0);
-                newOwner = next.nickname();
+                newOwner = chosen != null ? chosen : room.successor();
                 designated = chosen != null;
                 room.setOwner(newOwner);
-                saveRooms();
             }
+            saveRooms();
         }
         user.send(Message.of(MessageType.ROOM_LEFT).put("roomId", room.getId()));
         if (destroyed) {
@@ -382,6 +433,9 @@ public class RoomManager {
         List<String[]> rows = new ArrayList<>();
         for (ClientHandler m : room.members()) {
             rows.add(new String[]{m.nickname(), m.isInGame() ? Protocol.STATUS_IN_GAME : Protocol.STATUS_IDLE});
+        }
+        for (String name : room.awayNames()) {
+            rows.add(new String[]{name, Protocol.STATUS_OFFLINE});
         }
         room.broadcast(Message.of(MessageType.ROOM_MEMBERS)
                 .put("roomId", room.getId())

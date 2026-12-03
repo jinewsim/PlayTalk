@@ -68,16 +68,23 @@ public class RpsWindow extends GameWindow {
         int limit = start.getInt("limit", 10);
         timeBar.setMaximum(limit * 10);
         timeBar.setValue(limit * 10);
+        if (isSpectator()) {
+            // 관전: 고를 수 없고, 중간에 들어왔으면 남은 시간부터 보여 준다
+            timeBar.setValue((int) (start.getLong("remainingMs", limit * 1000L) / 100));
+            for (FlatButton b : buttons) b.setStyle(FlatButton.Style.SOFT);
+            java.util.List<String> chosen = start.getList("chosen");
+            info.setText(chosen.isEmpty() ? "두 사람이 고르는 중..." : String.join(", ", chosen) + " 님이 골랐어요");
+        }
         countdown = new Timer(100, e -> {
             timeBar.setValue(timeBar.getValue() - 1);
             if (timeBar.getValue() <= 0) ((Timer) e.getSource()).stop();
         });
         countdown.start();
-        setStatus("제한 시간 " + limit + "초");
+        setStatus(isSpectator() ? "관전 중 · 제한 시간 " + limit + "초" : "제한 시간 " + limit + "초");
     }
 
     private void choose(String code, FlatButton button) {
-        if (chosen || isEnded()) return;
+        if (chosen || isEnded() || isSpectator()) return;
         chosen = true;
         session.send(session.action().put("choice", code));
         // 비활성화(회색) 대신 고른 카드만 강조하고 나머지는 흐리게

@@ -17,7 +17,7 @@ import java.util.Map;
  * 제한 시간 안에 고르지 않으면 패배(둘 다 안 고르면 무승부).
  *
  * <pre>
- * GAME_START : limit(초)
+ * GAME_START : limit(초)  (관전자: + remainingMs, chosen(목록))
  * GAME_ACTION: choice(ROCK/PAPER/SCISSORS)
  * GAME_STATE : event=CHOSEN, nickname        (누가 골랐는지만 공개)
  *              event=REVEAL, choices(표: nickname, choice)
@@ -45,6 +45,7 @@ public class RockPaperScissorsGame extends GameSession {
 
     private final Map<Participant, Choice> choices = new HashMap<>();
     private GameContext.Cancellable timer;
+    private long startedAt;
 
     public RockPaperScissorsGame(String id, List<Participant> players, GameContext context) {
         super(id, GameType.ROCK_PAPER_SCISSORS, players, context);
@@ -57,7 +58,19 @@ public class RockPaperScissorsGame extends GameSession {
 
     @Override
     public void start() {
+        startedAt = System.currentTimeMillis();
         timer = schedule(this::resolve, TIME_LIMIT_SECONDS * 1000L);
+    }
+
+    /** 관전자: 남은 시간과 이미 고른 사람 (무엇을 골랐는지는 공개 전까지 알려주지 않는다) */
+    @Override
+    public void fillSpectateMessage(Message start) {
+        long left = TIME_LIMIT_SECONDS * 1000L - (System.currentTimeMillis() - startedAt);
+        List<String> chosen = new ArrayList<>();
+        for (Participant p : players) {
+            if (choices.containsKey(p)) chosen.add(p.nickname());
+        }
+        start.put("remainingMs", Math.max(0, left)).putList("chosen", chosen);
     }
 
     @Override

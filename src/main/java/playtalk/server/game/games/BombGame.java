@@ -7,6 +7,7 @@ import playtalk.server.game.GameContext;
 import playtalk.server.game.GameResult;
 import playtalk.server.game.GameSession;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
@@ -16,7 +17,7 @@ import java.util.Random;
  * 그때 폭탄을 가진 사람이 패배, 나머지는 승리한다. 터지는 시각은 클라이언트에 알려주지 않는다.
  *
  * <pre>
- * GAME_START : (게임별 값 없음)
+ * GAME_START : (게임별 값 없음. 관전자: holder, passes, danger, left(목록))
  * GAME_STATE : event=HOLDER, nickname, from(넘긴 사람, 처음엔 빈 값), passes(지금까지 넘긴 횟수)
  *              event=EXPLODE, nickname
  * GAME_ACTION: action=PASS, target
@@ -33,6 +34,7 @@ public class BombGame extends GameSession {
     private final Random random = new Random();
     private Participant holder;
     private int passes;
+    private boolean danger;
 
     public BombGame(String id, List<Participant> players, GameContext context) {
         super(id, GameType.BOMB, players, context);
@@ -44,7 +46,21 @@ public class BombGame extends GameSession {
         broadcast(holderState(""));
         long fuse = MIN_FUSE_MS + (long) (random.nextDouble() * (MAX_FUSE_MS - MIN_FUSE_MS));
         schedule(this::explode, fuse);
-        schedule(() -> broadcast(state().put("event", "DANGER")), Math.max(0, fuse - WARNING_MS));
+        schedule(() -> {
+            danger = true;
+            broadcast(state().put("event", "DANGER"));
+        }, Math.max(0, fuse - WARNING_MS));
+    }
+
+    /** 관전자: 지금 폭탄을 가진 사람, 넘긴 횟수, 곧 터질 상태인지, 이미 나간 사람들 */
+    @Override
+    public void fillSpectateMessage(Message start) {
+        List<String> left = new ArrayList<>();
+        for (Participant p : players) {
+            if (!active.contains(p)) left.add(p.nickname());
+        }
+        start.put("holder", holder == null ? "" : holder.nickname()).put("passes", passes)
+                .put("danger", danger).putList("left", left);
     }
 
     @Override
