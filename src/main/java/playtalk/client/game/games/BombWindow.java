@@ -5,6 +5,7 @@ import playtalk.client.game.GameWindow;
 import playtalk.client.ui.Theme;
 import playtalk.client.ui.components.FlatButton;
 import playtalk.common.Message;
+import playtalk.common.MessageType;
 
 import javax.swing.Icon;
 import javax.swing.JFrame;
@@ -77,6 +78,18 @@ public class BombWindow extends GameWindow {
     @Override
     public void onStart(Message start) {
         setStatus("폭탄이 곧 배정됩니다...");
+        if (isSpectator()) {
+            // 관전: 중간에 들어왔으면 지금 폭탄을 가진 사람, 나간 사람, 위험 상태를 그대로 보여 준다
+            for (String left : start.getList("left")) {
+                onState(Message.of(MessageType.GAME_STATE).put("event", "LEFT").put("nickname", left));
+            }
+            if (!start.get("holder").isEmpty()) {
+                onState(Message.of(MessageType.GAME_STATE).put("event", "HOLDER")
+                        .put("nickname", start.get("holder")).put("passes", start.get("passes")));
+                setStatus("관전 중 · 폭탄이 " + start.get("passes") + "번 넘어갔어요");
+            }
+            if (start.getBoolean("danger")) startDanger();
+        }
     }
 
     @Override

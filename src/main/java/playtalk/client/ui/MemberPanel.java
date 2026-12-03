@@ -40,7 +40,8 @@ import java.util.function.Consumer;
  */
 public class MemberPanel extends JPanel {
 
-    public record Member(String nickname, boolean inGame, boolean owner) {
+    /** offline: 서버가 다시 켜진 뒤 아직 다시 접속하지 않은 참여자 (자리는 남아 있다) */
+    public record Member(String nickname, boolean inGame, boolean owner, boolean offline) {
     }
 
     private final String myNickname;
@@ -56,6 +57,8 @@ public class MemberPanel extends JPanel {
     private final FriendPanel friends;
     private int onlineCount;
     private int friendRequestCount;
+    /** 게임 중인 참여자를 골랐을 때 아래 버튼이 "관전하기"로 바뀐다 */
+    private Consumer<String> onSpectate = target -> { };
 
     // 참여자 줄 오른쪽 버튼: [+ 친구 추가] [퇴출(방장만)]. 목록 셀 안에 직접 그리고, 클릭 위치로 눌렀는지 판단한다
     private static final int BUTTON_H = 24;
@@ -88,7 +91,20 @@ public class MemberPanel extends JPanel {
         challenge.setToolTipText("목록에서 상대를 고른 뒤 누르세요");
         challenge.addActionListener(e -> {
             Member m = memberList.getSelectedValue();
-            if (m != null) onChallenge.accept(m.nickname());
+            if (m == null) return;
+            if (m.inGame()) onSpectate.accept(m.nickname());
+            else onChallenge.accept(m.nickname());
+        });
+        // 게임 중인 사람을 두 번 누르면 바로 관전
+        memberList.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() != 2 || !SwingUtilities.isLeftMouseButton(e)) return;
+                int idx = indexAt(e.getPoint());
+                if (idx < 0 || buttonAt(idx, e.getPoint()) != NONE) return;
+                Member m = members.get(idx);
+                if (m.inGame() && !m.nickname().equals(myNickname)) onSpectate.accept(m.nickname());
+            }
         });
 
         // 줄 오른쪽의 [+] [퇴출] 버튼: 마우스를 올리면 강조하고 설명을 보여 주며, 누르면 동작한다
@@ -231,7 +247,8 @@ public class MemberPanel extends JPanel {
         String selected = memberList.getSelectedValue() == null ? null : memberList.getSelectedValue().nickname();
         members.clear();
         for (String[] r : msg.getTable("members")) {
-            members.addElement(new Member(r[0], Protocol.STATUS_IN_GAME.equals(r[1]), r[0].equals(owner)));
+            members.addElement(new Member(r[0], Protocol.STATUS_IN_GAME.equals(r[1]), r[0].equals(owner),
+                    Protocol.STATUS_OFFLINE.equals(r[1])));
         }
         memberTitle.setText("방 참여자  " + members.size() + "/" + max);
         for (int i = 0; i < members.size(); i++) {
@@ -261,9 +278,18 @@ public class MemberPanel extends JPanel {
         updateTabTitles();
     }
 
+    public void setOnSpectate(Consumer<String> onSpectate) {
+        this.onSpectate = onSpectate;
+    }
+
+    /** 고른 사람이 게임 중이면 "관전하기", 아니면 "1:1 대결 신청" */
     private void updateChallengeButton() {
         Member m = memberList.getSelectedValue();
-        challenge.setEnabled(m != null && !m.nickname().equals(myNickname) && !m.inGame());
+        boolean other = m != null && !m.nickname().equals(myNickname) && !m.offline();
+        boolean watch = other && m.inGame();
+        challenge.setText(watch ? "관전하기" : "1:1 대결 신청");
+        challenge.setToolTipText(watch ? m.nickname() + " 님의 게임을 관전합니다" : "목록에서 상대를 고른 뒤 누르세요");
+        challenge.setEnabled(other);
     }
 
     /** 내가 지금 보는 방의 방장인지 (그러면 다른 참여자 줄에 퇴출 버튼이 보인다. 게임 중인 사람도 내보낼 수 있다) */
@@ -369,12 +395,12 @@ public class MemberPanel extends JPanel {
                                                       boolean selected, boolean focus) {
             shown = m;
             shownIndex = index;
-            Color dot = m.inGame() ? Theme.WARNING : Theme.SUCCESS;
+            Color dot = m.offline() ? Theme.TEXT_SUBTLE : m.inGame() ? Theme.WARNING : Theme.SUCCESS;
             avatar.setIcon(new Avatar(m.nickname(), 34, dot));
             name.setText(m.nickname() + (m.owner() ? "  [방장]" : "") + (m.nickname().equals(myNickname) ? " (나)" : ""));
-            name.setForeground(Theme.TEXT);
-            status.setText(m.inGame() ? "게임 중" : "대기 중");
-            status.setForeground(m.inGame() ? Theme.WARNING : Theme.SUCCESS);
+            name.setForeground(m.offline() ? Theme.TEXT_MUTED : Theme.TEXT);
+            status.setText(m.offline() ? "오프라인" : m.inGame() ? "게임 중" : "대기 중");
+            status.setForeground(m.offline() ? Theme.TEXT_SUBTLE : m.inGame() ? Theme.WARNING : Theme.SUCCESS);
             reserved.setPreferredSize(new Dimension(reservedWidth(m), 1));
             cell.setBackground(selected ? Theme.SURFACE_HIGH : Theme.SURFACE_LOW);
             cell.setOpaque(true);

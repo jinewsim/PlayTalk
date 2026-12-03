@@ -20,6 +20,12 @@ public class ChatRoom {
     private final String title;
     private final int maxUsers;
     private final Set<ClientHandler> members = new LinkedHashSet<>();
+    /**
+     * 서버가 다시 켜진 뒤 아직 다시 접속하지 않은 참여자 닉네임 (입장 순서).
+     * 서버가 꺼져도 방에서 빠지지 않도록 참여자 명단을 저장해 두었다가, 그 사람이 다시 로그인하면 자동으로 들어온다.
+     * 자리를 지켜 주기 위해 인원 수에는 포함한다.
+     */
+    private final Set<String> away = new LinkedHashSet<>();
     private volatile String owner;
     /** 비밀방이면 비밀번호의 salt와 해시 (공개방은 null). 비밀번호 원문은 보관하지 않는다 */
     private final String passwordSalt;
@@ -114,12 +120,52 @@ public class ChatRoom {
         return Message.of(MessageType.CHAT_READ).put("roomId", id).putTable("reads", rows);
     }
 
+    /** 참여자 수 (다시 접속하기를 기다리는 사람 포함) */
     public synchronized int size() {
-        return members.size();
+        return members.size() + away.size();
     }
 
     public synchronized boolean isFull() {
-        return members.size() >= maxUsers;
+        return size() >= maxUsers;
+    }
+
+    // ------------------------------------------------------------------ 다시 접속하기를 기다리는 참여자
+
+    synchronized void addAway(String nickname) {
+        away.add(nickname);
+    }
+
+    /** 다시 접속을 기다리던 사람이면 명단에서 빼고 true */
+    synchronized boolean removeAway(String nickname) {
+        return away.remove(nickname);
+    }
+
+    synchronized boolean isAway(String nickname) {
+        return away.contains(nickname);
+    }
+
+    /** 다시 접속하기를 기다리는 사람들 (복사본) */
+    public synchronized List<String> awayNames() {
+        return new ArrayList<>(away);
+    }
+
+    /** 방 참여자 전체의 닉네임 (접속 중인 사람 먼저, 그다음 기다리는 사람). 파일 저장용 */
+    synchronized List<String> allNames() {
+        List<String> names = new ArrayList<>();
+        for (ClientHandler m : members) names.add(m.nickname());
+        names.addAll(away);
+        return names;
+    }
+
+    /** 방장이 나갈 때 다음 방장 후보: 접속 중인 사람 중 먼저 들어온 사람, 없으면 기다리는 사람 중 첫 번째 (아무도 없으면 null) */
+    synchronized String successor() {
+        if (!members.isEmpty()) return members.iterator().next().nickname();
+        return away.isEmpty() ? null : away.iterator().next();
+    }
+
+    /** 방 폭파: 기다리는 사람 명단도 비운다 */
+    synchronized void clearAway() {
+        away.clear();
     }
 
     public synchronized boolean contains(ClientHandler user) {

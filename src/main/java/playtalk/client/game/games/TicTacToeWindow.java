@@ -66,7 +66,11 @@ public class TicTacToeWindow extends GameWindow {
             cells[i].setStyle(myTurn && c == '.' ? FlatButton.Style.SECONDARY : FlatButton.Style.SOFT);
             cells[i].setForeground(c == 'X' ? Theme.PRIMARY : Theme.ERROR);
         }
-        setStatus(myTurn ? "내 차례입니다 (" + myMark + ")" : turn + " 님의 차례입니다");
+        if (isSpectator()) {
+            setStatus(turn + " 님의 차례입니다 (" + (turn.equals(session.players().get(0)) ? "X" : "O") + ")");
+        } else {
+            setStatus(myTurn ? "내 차례입니다 (" + myMark + ")" : turn + " 님의 차례입니다");
+        }
     }
 
     @Override

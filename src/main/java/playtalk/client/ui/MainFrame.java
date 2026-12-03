@@ -95,6 +95,7 @@ public class MainFrame extends JFrame {
         home = new HomePanel(nickname, this::joinRoom, this::createRoom, target -> games().challenge(target), this::openRanking);
         center.add(home, "home");
         friends.setOnChallenge(target -> games().challenge(target));
+        members.setOnSpectate(target -> games().spectate(viewedRoomId, target));
         // 방 밖(홈 화면)에서는 대결 신청 결과 같은 안내를 홈 화면에 띄운다
         games.setNotifier(text -> {
             RoomView view = joined.get(viewedRoomId);
@@ -243,6 +244,12 @@ public class MainFrame extends JFrame {
                 long upTo = msg.getLong("historyUpTo", 0);
                 chat.showHistoryOffer(history, () -> connection.send(Message.of(MessageType.CHAT_HISTORY_REQUEST)
                         .put("roomId", roomId).put("upTo", upTo)));
+            }
+            if (msg.getBoolean("restored")) {
+                // 서버가 다시 켜진 뒤 로그인하면서 원래 있던 방으로 자동으로 돌아온 경우: 화면은 바꾸지 않고 알려만 준다
+                refreshRoomBadges();
+                home.showNotice("서버가 다시 켜져 '" + msg.get("title") + "' 채팅방으로 돌아왔어요.");
+                return;
             }
             showRoom(roomId); // 새로 들어간 방을 바로 보여준다
         });

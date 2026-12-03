@@ -58,6 +58,14 @@ public class GameController {
         connection.on(MessageType.GAME_START, this::onGameStart);
         connection.on(MessageType.GAME_STATE, this::onGameState);
         connection.on(MessageType.GAME_END, this::onGameEnd);
+        connection.on(MessageType.GAME_CHAT, msg -> {
+            GameWindow w = windows.get(msg.get("sessionId"));
+            if (w != null) w.onChat(msg);
+        });
+        connection.on(MessageType.GAME_SPECTATORS, msg -> {
+            GameWindow w = windows.get(msg.get("sessionId"));
+            if (w != null) w.onSpectators(msg.getList("spectators"));
+        });
     }
 
     // ------------------------------------------------------------------ 사용자 동작
@@ -68,6 +76,17 @@ public class GameController {
         GameType type = GameChoiceDialog.choose(frame, "1:1 대결 신청", target + " 님과 어떤 게임을 할까요?", options);
         if (type == null) return;
         connection.send(Message.of(MessageType.GAME_INVITE).put("target", target).put("game", type.name()));
+    }
+
+    /** 같은 채팅방 사람이 하고 있는 게임 관전 (이미 관전 중이면 그 창을 앞으로) */
+    public void spectate(int roomId, String target) {
+        for (GameWindow w : windows.values()) {
+            if (w.session.spectator() && w.session.players().contains(target) && w.isDisplayable()) {
+                w.toFront();
+                return;
+            }
+        }
+        connection.send(Message.of(MessageType.GAME_SPECTATE).put("roomId", roomId).put("target", target));
     }
 
     /** 다인용 게임: 대기실이 있으면 보여주고, 없으면 새로 연다 */
@@ -201,12 +220,14 @@ public class GameController {
         GameType type = GameType.parse(msg.get("game"));
         if (type == null) return;
         int roomId = msg.getInt("roomId", -1);
-        GameSessionInfo info = new GameSessionInfo(msg.get("sessionId"), type, me, msg.getList("players"), connection, roomId);
-        closeEndedWindows(info);
+        boolean spectator = msg.getBoolean("spectator");
+        GameSessionInfo info = new GameSessionInfo(msg.get("sessionId"), type, me, msg.getList("players"),
+                connection, roomId, spectator);
+        if (!spectator) closeEndedWindows(info);
         GameWindow window = GameWindowRegistry.create(frame, info);
         // 1:1 게임이면 그 상대와 한 전적, 다인용이면 그 채팅방의 전적
         String opponent = null;
-        if (type.isOneOnOne()) {
+        if (type.isOneOnOne() && !spectator) { // 관전자는 그 방의 전적을 본다
             for (String p : info.players()) {
                 if (!p.equals(me)) opponent = p;
             }

@@ -106,6 +106,14 @@ public enum MessageType {
     GAME_END,
     /** C→S sessionId: 기권/창 닫기 */
     GAME_LEAVE,
+    /** C→S sessionId, text: 게임 참가자끼리 채팅 / S→C sessionId, from, text, time (참가자와 관전자에게) */
+    GAME_CHAT,
+    /** C→S roomId, target: 같은 채팅방 사람이 하는 게임을 관전 (S→C GAME_START, spectator=true + 지금 상태) */
+    GAME_SPECTATE,
+    /** C→S sessionId: 관전 그만하기 */
+    GAME_SPECTATE_LEAVE,
+    /** S→C sessionId, spectators(목록): 관전자가 바뀔 때 참가자와 관전자에게 */
+    GAME_SPECTATORS,
 
     // ---------------------------------------------------------- 전적
     /** C→S nickname(생략 시 본인) */

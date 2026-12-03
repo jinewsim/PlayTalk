@@ -72,6 +72,17 @@ public class TimingWindow extends GameWindow {
                 targetMs / 1000.0, visibleMs / 1000.0));
         refreshBoard();
         setStatus("곧 시작합니다...");
+        if (isSpectator()) {
+            // 관전: 중간에 들어왔으면 지금 단계부터 보여 준다
+            stopped.addAll(start.getList("stopped"));
+            refreshBoard();
+            if ("RUNNING".equals(start.get("phase"))) {
+                begin(start.getLong("elapsedMs", 0));
+            } else if (start.has("count")) {
+                clock.setText(start.get("count"));
+                clock.setForeground(Theme.WARNING);
+            }
+        }
     }
 
     @Override
@@ -81,7 +92,7 @@ public class TimingWindow extends GameWindow {
                 clock.setText(state.get("count"));
                 clock.setForeground(Theme.WARNING);
             }
-            case "RUNNING" -> begin();
+            case "RUNNING" -> begin(0);
             case "STOPPED" -> {
                 stopped.add(state.get("nickname"));
                 refreshBoard();
@@ -96,11 +107,12 @@ public class TimingWindow extends GameWindow {
         }
     }
 
-    private void begin() {
-        startNanos = System.nanoTime();
+    /** @param elapsedMs 이미 흐른 시간 (관전자가 중간에 들어온 경우) */
+    private void begin(long elapsedMs) {
+        startNanos = System.nanoTime() - elapsedMs * 1_000_000;
         clock.setForeground(Theme.TEXT);
-        stop.setEnabled(true);
-        setStatus("지금이라고 생각될 때 Click!");
+        stop.setEnabled(!isSpectator());
+        setStatus(isSpectator() ? "관전 중 · 누가 가장 가깝게 누를까요?" : "지금이라고 생각될 때 Click!");
         ticker = new Timer(30, e -> {
             long elapsed = (System.nanoTime() - startNanos) / 1_000_000;
             clock.setText(elapsed < visibleMs ? String.format("%.2f", elapsed / 1000.0) : "?.??");
@@ -109,6 +121,7 @@ public class TimingWindow extends GameWindow {
     }
 
     private void pressStop() {
+        if (isSpectator()) return;
         stop.setEnabled(false);
         session.send(session.action().put("action", "STOP"));
         if (ticker != null) ticker.stop();

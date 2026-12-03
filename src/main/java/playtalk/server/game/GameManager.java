@@ -11,10 +11,13 @@ import playtalk.server.Participant;
 import playtalk.server.PlayTalkServer;
 import playtalk.server.room.ChatRoom;
 
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
@@ -62,6 +65,9 @@ public class GameManager implements GameContext {
         router.on(MessageType.LOBBY_START, this::startLobby);
         router.on(MessageType.GAME_ACTION, this::action);
         router.on(MessageType.GAME_LEAVE, this::leaveGame);
+        router.on(MessageType.GAME_CHAT, this::gameChat);
+        router.on(MessageType.GAME_SPECTATE, this::spectate);
+        router.on(MessageType.GAME_SPECTATE_LEAVE, this::stopSpectating);
     }
 
     // =================================================================== 1:1 초대
@@ -209,7 +215,7 @@ public class GameManager implements GameContext {
             user.sendError("진행 중인 게임이나 초대가 있습니다.");
             return;
         }
-        if (room.size() < type.minPlayers()) {
+        if (room.members().size() < type.minPlayers()) { // 다시 접속을 기다리는 사람은 빼고 센다
             user.sendError(type.displayName() + "은(는) 최소 " + type.minPlayers() + "명이 필요합니다.");
             return;
         }
@@ -378,6 +384,8 @@ public class GameManager implements GameContext {
                 .putTable("results", rows).put("summary", result.summary());
         for (Participant p : session.getPlayers()) p.send(end);
 
+        for (Participant p : session.getSpectators()) p.send(end);
+
         Log.info("게임 종료 %s: %s", session.getId(), result.summary());
         if (room != null) {
             room.broadcast(Message.of(MessageType.SYSTEM).put("roomId", room.getId())
@@ -408,6 +416,92 @@ public class GameManager implements GameContext {
         return () -> f.cancel(false);
     }
 
+    // =================================================================== 게임 중 채팅
+
+    private static final DateTimeFormatter CHAT_TIME = DateTimeFormatter.ofPattern("a h:mm", Locale.KOREAN);
+
+    /** 게임 참가자끼리 하는 채팅. 관전자는 볼 수만 있다 */
+    private synchronized void gameChat(ClientHandler user, Message msg) {
+        GameSession session = sessions.get(msg.get("sessionId"));
+        if (session == null) {
+            user.sendError("이미 끝난 게임입니다.");
+            return;
+        }
+        if (!session.getPlayers().contains(user)) {
+            user.sendError(session.isSpectator(user) ? "관전 중에는 채팅을 볼 수만 있어요." : "진행 중인 게임이 아닙니다.");
+            return;
+        }
+        String text = msg.get("text").strip();
+        if (text.isEmpty()) return;
+        if (text.length() > Protocol.GAME_CHAT_MAX_LENGTH) text = text.substring(0, Protocol.GAME_CHAT_MAX_LENGTH);
+        Message chat = Message.of(MessageType.GAME_CHAT).put("sessionId", session.getId())
+                .put("from", user.nickname()).put("text", text).put("time", LocalTime.now().format(CHAT_TIME));
+        for (Participant p : session.getPlayers()) p.send(chat);
+        for (Participant p : session.getSpectators()) p.send(chat);
+    }
+
+    // =================================================================== 관전
+
+    /** 같은 채팅방 사람이 그 방에서 하고 있는 게임을 관전한다 */
+    private synchronized void spectate(ClientHandler user, Message msg) {
+        ChatRoom room = roomFor(user, msg);
+        if (room == null) {
+            user.sendError("채팅방에 먼저 입장하세요.");
+            return;
+        }
+        String target = msg.get("target");
+        ClientHandler player = server.users().find(target);
+        GameSession session = player == null ? null : sessions.get(player.getGameSessionId());
+        if (session == null || !player.isIn(room)) {
+            user.sendError(target + " 님은 지금 게임 중이 아닙니다.");
+            return;
+        }
+        if (sessionRooms.get(session.getId()) != room) {
+            user.sendError("이 채팅방에서 시작한 게임만 관전할 수 있습니다.");
+            return;
+        }
+        if (user.isInGame() || session.getPlayers().contains(user)) {
+            user.sendError("게임 중에는 관전할 수 없습니다.");
+            return;
+        }
+        if (!session.addSpectator(user)) {
+            user.sendError("이미 관전 중인 게임입니다.");
+            return;
+        }
+        List<String> names = new ArrayList<>();
+        for (Participant p : session.getPlayers()) names.add(p.nickname());
+        Message start = Message.of(MessageType.GAME_START)
+                .put("sessionId", session.getId()).put("game", session.getType().name()).putList("players", names)
+                .put("roomId", room.getId()).put("spectator", true);
+        session.fillStartMessage(start);
+        session.fillSpectateMessage(start);
+        user.send(start);
+        Log.info("관전 시작 %s: %s", session.getId(), user.nickname());
+        sendSpectators(session);
+    }
+
+    private synchronized void stopSpectating(ClientHandler user, Message msg) {
+        GameSession session = sessions.get(msg.get("sessionId"));
+        if (session != null && session.removeSpectator(user)) sendSpectators(session);
+    }
+
+    /** 관전자가 바뀌면 참가자와 관전자 모두에게 관전자 명단을 알린다 */
+    private void sendSpectators(GameSession session) {
+        List<String> names = new ArrayList<>();
+        for (Participant p : session.getSpectators()) names.add(p.nickname());
+        Message m = Message.of(MessageType.GAME_SPECTATORS).put("sessionId", session.getId()).putList("spectators", names);
+        for (Participant p : session.getPlayers()) p.send(m);
+        for (Participant p : session.getSpectators()) p.send(m);
+    }
+
+    /** 이 사용자가 관전 중인 게임에서 뺀다 (room이 null이 아니면 그 방의 게임만) */
+    private void removeSpectator(ClientHandler user, ChatRoom room) {
+        for (GameSession session : new ArrayList<>(sessions.values())) {
+            if (room != null && sessionRooms.get(session.getId()) != room) continue;
+            if (session.removeSpectator(user)) sendSpectators(session);
+        }
+    }
+
     // =================================================================== 퇴장 / 연결 끊김
 
     /** 방에 새로 들어온 사람에게 그 방에 열려 있는 대기실 상태를 보내 준다 */
@@ -416,10 +510,11 @@ public class GameManager implements GameContext {
         if (lobby != null) user.send(lobby.stateMessage());
     }
 
-    /** RoomManager 퇴장 리스너: 대기실에서도 빼 준다. 진행 중인 게임은 그대로 계속한다. */
+    /** RoomManager 퇴장 리스너: 대기실과 그 방 게임의 관전에서도 빼 준다. 진행 중인 게임은 그대로 계속한다. */
     public synchronized void onRoomLeave(ClientHandler user, ChatRoom room) {
         Lobby lobby = lobbies.get(room.getId());
         if (lobby != null) removeFromLobby(lobby, user);
+        removeSpectator(user, room);
     }
 
     /** 연결이 끊긴 사용자: 초대 취소, 대기실 퇴장, 게임 기권 처리 */
@@ -433,6 +528,7 @@ public class GameManager implements GameContext {
         }
         Lobby lobby = findLobbyOf(user);
         if (lobby != null) removeFromLobby(lobby, user);
+        removeSpectator(user, null);
 
         GameSession session = sessions.get(user.getGameSessionId());
         if (session != null) leaveSession(session, user);

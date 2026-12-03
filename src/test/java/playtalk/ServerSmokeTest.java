@@ -199,6 +199,51 @@ public class ServerSmokeTest {
     check(d.await(MessageType.ROOM_LIST, m->m.getTable("rooms").stream().noneMatch(r->r[1].equals("임시방")))!=null,"empty room is blown up when the last member leaves");
     e.send(Message.of(MessageType.ROOM_JOIN).put("roomId",tmpId)); check(e.await(MessageType.ROOM_FAIL).get("reason").contains("존재하지"),"blown-up room cannot be joined");
 
+    // 게임 중 채팅 + 관전 (같은 채팅방 사람만)
+    a.send(Message.of(MessageType.ROOM_CREATE).put("title","관전방").put("max",4)); int vr=a.await(MessageType.ROOM_JOINED, m->m.get("title").equals("관전방")).getInt("roomId",-1);
+    b.send(Message.of(MessageType.ROOM_JOIN).put("roomId",vr)); b.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==vr);
+    d.send(Message.of(MessageType.ROOM_JOIN).put("roomId",vr)); d.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==vr);
+    d.send(Message.of(MessageType.GAME_SPECTATE).put("roomId",vr).put("target","Alex")); check(d.await(MessageType.ERROR, m->m.get("text").contains("게임 중이 아닙"))!=null,"cannot spectate someone who is not playing");
+    a.send(Message.of(MessageType.GAME_INVITE).put("target","민수").put("game","TIC_TAC_TOE"));
+    Message vinv=b.await(MessageType.GAME_INVITE); b.send(Message.of(MessageType.GAME_INVITE_REPLY).put("inviteId",vinv.get("inviteId")).put("accept",true));
+    String vs=a.await(MessageType.GAME_START, m->m.getInt("roomId",-1)==vr).get("sessionId"); b.await(MessageType.GAME_START, m->m.get("sessionId").equals(vs));
+    a.send(Message.of(MessageType.GAME_ACTION).put("sessionId",vs).put("cell",4)); a.await(MessageType.GAME_STATE, m->m.get("sessionId").equals(vs) && m.getInt("last",-1)==4);
+    e.send(Message.of(MessageType.GAME_SPECTATE).put("roomId",vr).put("target","Alex")); check(e.await(MessageType.ERROR, m->m.get("text").contains("입장"))!=null,"someone outside the room cannot spectate");
+    b.send(Message.of(MessageType.GAME_SPECTATE).put("roomId",vr).put("target","Alex")); check(b.await(MessageType.ERROR, m->m.get("text").contains("게임 중에는"))!=null,"a player cannot spectate");
+    d.send(Message.of(MessageType.GAME_SPECTATE).put("roomId",vr).put("target","Alex"));
+    Message vst=d.await(MessageType.GAME_START, m->m.get("sessionId").equals(vs));
+    check(vst.getBoolean("spectator") && vst.get("board").equals("....X....") && vst.get("turn").equals("민수"),"spectator gets the current board mid-game");
+    check(a.await(MessageType.GAME_SPECTATORS, m->m.getList("spectators").contains("Dana"))!=null,"players are told who is spectating");
+    b.send(Message.of(MessageType.GAME_ACTION).put("sessionId",vs).put("cell",0));
+    check(d.await(MessageType.GAME_STATE, m->m.get("sessionId").equals(vs) && m.getInt("last",-1)==0)!=null,"spectator sees moves live");
+    d.send(Message.of(MessageType.GAME_ACTION).put("sessionId",vs).put("cell",8)); check(d.await(MessageType.ERROR, m->m.get("text").contains("진행 중인 게임이 아닙"))!=null,"spectator cannot play");
+    a.send(Message.of(MessageType.GAME_CHAT).put("sessionId",vs).put("text","잘 부탁해"));
+    check(b.await(MessageType.GAME_CHAT, m->m.get("from").equals("Alex") && m.get("text").equals("잘 부탁해"))!=null,"game chat reaches the opponent");
+    check(d.await(MessageType.GAME_CHAT, m->m.get("text").equals("잘 부탁해"))!=null,"spectator can read game chat");
+    d.send(Message.of(MessageType.GAME_CHAT).put("sessionId",vs).put("text","훈수")); check(d.await(MessageType.ERROR, m->m.get("text").contains("볼 수만"))!=null,"spectator cannot send game chat");
+    e.send(Message.of(MessageType.GAME_CHAT).put("sessionId",vs).put("text","끼어들기")); check(e.await(MessageType.ERROR)!=null,"outsider cannot send game chat");
+    d.send(Message.of(MessageType.GAME_SPECTATE_LEAVE).put("sessionId",vs));
+    check(a.await(MessageType.GAME_SPECTATORS, m->m.getList("spectators").isEmpty())!=null,"stop spectating updates the list");
+    d.send(Message.of(MessageType.GAME_SPECTATE).put("roomId",vr).put("target","민수")); d.await(MessageType.GAME_START, m->m.get("sessionId").equals(vs) && m.getBoolean("spectator"));
+    a.send(Message.of(MessageType.GAME_ACTION).put("sessionId",vs).put("cell",3)); a.await(MessageType.GAME_STATE, m->m.get("sessionId").equals(vs) && m.getInt("last",-1)==3);
+    b.send(Message.of(MessageType.GAME_ACTION).put("sessionId",vs).put("cell",1)); b.await(MessageType.GAME_STATE, m->m.get("sessionId").equals(vs) && m.getInt("last",-1)==1);
+    a.send(Message.of(MessageType.GAME_ACTION).put("sessionId",vs).put("cell",5));
+    check(d.await(MessageType.GAME_END, m->m.get("sessionId").equals(vs))!=null,"spectator gets the game result");
+    a.send(Message.of(MessageType.GAME_CHAT).put("sessionId",vs).put("text","끝났지?")); check(a.await(MessageType.ERROR, m->m.get("text").contains("끝난"))!=null,"no game chat after the game ends");
+    // 다인용(폭탄 돌리기) 도중 관전: 지금 폭탄을 가진 사람을 알려 준다
+    b.send(Message.of(MessageType.LOBBY_OPEN).put("game","BOMB").put("roomId",vr)); String blid=a.await(MessageType.LOBBY_STATE, m->m.getInt("roomId",-1)==vr).get("lobbyId");
+    a.send(Message.of(MessageType.LOBBY_JOIN).put("lobbyId",blid)); b.await(MessageType.LOBBY_STATE, m->m.get("lobbyId").equals(blid) && m.getList("players").size()==2);
+    b.send(Message.of(MessageType.LOBBY_START).put("lobbyId",blid));
+    String bs=a.await(MessageType.GAME_START, m->m.get("game").equals("BOMB")).get("sessionId");
+    String holder=a.await(MessageType.GAME_STATE, m->m.get("sessionId").equals(bs) && m.get("event").equals("HOLDER")).get("nickname");
+    d.send(Message.of(MessageType.GAME_SPECTATE).put("roomId",vr).put("target","Alex"));
+    check(d.await(MessageType.GAME_START, m->m.get("sessionId").equals(bs)).get("holder").equals(holder),"bomb spectator sees who holds the bomb");
+    // 관전 중에 방을 나가면 관전도 끝난다
+    d.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr));
+    check(a.await(MessageType.GAME_SPECTATORS, m->m.get("sessionId").equals(bs) && m.getList("spectators").isEmpty())!=null,"leaving the room stops spectating");
+    a.send(Message.of(MessageType.GAME_LEAVE).put("sessionId",bs)); b.await(MessageType.GAME_END, m->m.get("sessionId").equals(bs));
+    a.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr)); b.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr)); b.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==vr);
+
     // 친구
     a.send(Message.of(MessageType.FRIEND_REQUEST).put("target","민수"));
     check(!a.await(MessageType.FRIEND_NOTICE).getBoolean("error"),"friend request sent");
@@ -235,11 +280,14 @@ public class ServerSmokeTest {
     PlayTalkServer srv2=new PlayTalkServer(19091,data); new Thread(()->{try{srv2.start();}catch(Exception ex){}}).start(); Thread.sleep(500);
     C a2=new C("A2",19091); a2.login("Alex");
     check(a2.await(MessageType.FRIEND_LIST, m->m.getTable("friends").stream().anyMatch(r->r[0].equals("Dana")&&r[1].equals("false")))!=null,"account and friends persist after restart");
-    Message rl2=a2.await(MessageType.ROOM_LIST, m->m.getTable("rooms").stream().anyMatch(r->r[1].equals("읽음방") && r[2].equals("0")));
-    check(rl2!=null,"rooms persist after restart (empty)");
+    Message rl2=a2.await(MessageType.ROOM_LIST, m->m.getTable("rooms").stream().anyMatch(r->r[1].equals("읽음방")));
+    check(rl2!=null,"rooms persist after restart");
     int rr2=Integer.parseInt(rl2.getTable("rooms").stream().filter(r->r[1].equals("읽음방")).findFirst().get()[0]);
-    a2.send(Message.of(MessageType.ROOM_JOIN).put("roomId",rr2)); Message jj=a2.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==rr2);
+    // 서버가 꺼질 때 방에 있던 사람은 다시 로그인하면 자동으로 그 방에 돌아온다
+    Message jj=a2.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==rr2);
+    check(jj.getBoolean("restored"),"member is back in their room after the server restarts");
     check(jj.getInt("history",0)>=1,"chat history reloaded after restart");
+    a2.send(Message.of(MessageType.ROOM_JOIN).put("roomId",rr2)); // 이미 들어와 있으므로 아무 일도 없다
     a2.send(Message.of(MessageType.CHAT_HISTORY_REQUEST).put("roomId",rr2).put("upTo",jj.getLong("historyUpTo",0)));
     check(a2.await(MessageType.CHAT_HISTORY, m->m.getTable("messages").stream().anyMatch(r->r[1].equals("읽었어?")))!=null,"old messages readable after restart");
     // (읽음방에서는 나가지 않는다: 마지막 사람이 나가면 방이 폭파되므로 아래 폭파 테스트에 쓴다)
@@ -249,8 +297,11 @@ public class ServerSmokeTest {
     check(srRow[5].equals("true"),"secret flag persists after restart");
     int sr2=Integer.parseInt(srRow[0]);
     a2.send(Message.of(MessageType.ROOM_JOIN).put("roomId",sr2).put("password","wrong99")); check(a2.await(MessageType.ROOM_FAIL).get("reason").contains("맞지 않"),"secret room password still enforced after restart");
+    check(srRow[2].equals("1"),"a member who has not logged in again still holds their seat");
     a2.send(Message.of(MessageType.ROOM_JOIN).put("roomId",sr2).put("password","pass1234")); check(a2.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==sr2)!=null,"correct password still works after restart");
+    check(a2.await(MessageType.ROOM_MEMBERS, m->m.getInt("roomId",-1)==sr2 && m.getTable("members").stream().anyMatch(r->r[0].equals("Dana") && r[1].equals("OFFLINE")))!=null,"members who have not logged in again are shown OFFLINE");
     a2.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",sr2)); a2.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==sr2);
+    check(a2.await(MessageType.ROOM_LIST, m->m.getTable("rooms").stream().anyMatch(r->r[0].equals(String.valueOf(sr2))))!=null,"room with an offline member is not blown up when the last online person leaves");
 
     // 방장이 방 없애기: 다른 사람이 있으면 모두 내보내는 "방 폭파"
     C x2=new C("X2",19091); x2.join("Xavi");
@@ -268,6 +319,8 @@ public class ServerSmokeTest {
     check(a2.await(MessageType.ROOM_LIST, m->m.getTable("rooms").stream().noneMatch(r->r[0].equals(String.valueOf(tmp))))!=null,"owner deletes a room they are alone in");
     // 친구에게는 채팅방 없이 1:1 대결 신청
     C d2=new C("D2",19091); d2.login("Dana"); C e2=new C("E2",19091); e2.login("지은");
+    check(d2.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==sr2 && m.getBoolean("restored"))!=null,"secret room member is restored on login without a password");
+    check(d2.await(MessageType.ROOM_MEMBERS, m->m.getInt("roomId",-1)==sr2 && m.getTable("members").stream().anyMatch(r->r[0].equals("Dana") && r[1].equals("IDLE")))!=null,"restored member is shown online again");
     a2.send(Message.of(MessageType.GAME_INVITE).put("target","지은").put("game","TIC_TAC_TOE"));
     check(a2.await(MessageType.ERROR).get("text").contains("친구"),"non-friend invite outside room rejected");
     a2.send(Message.of(MessageType.GAME_INVITE).put("target","Dana").put("game","TIC_TAC_TOE"));

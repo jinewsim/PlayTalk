@@ -19,6 +19,9 @@ import java.util.List;
  *   <li>{@link #onPlayerDropped}: (선택) 3명 이상 게임에서 한 명이 나갔을 때 처리</li>
  * </ul>
  *
+ * <p>관전: {@link #broadcast}로 보내는 메시지는 관전자에게도 간다. 게임 중간에 들어온 관전자가 지금 상황을 그릴 수 있도록
+ * {@link #fillSpectateMessage}에서 현재 상태를 채워 준다. ({@link #sendTo}로 한 사람에게만 보내는 비밀 정보는 관전자에게 가지 않는다)
+ *
  * <p>동시성: GameManager가 하나의 잠금 안에서 모든 메서드를 호출하므로 세션 안에서는 동기화를 신경 쓰지 않아도 된다.
  */
 public abstract class GameSession {
@@ -29,6 +32,8 @@ public abstract class GameSession {
     protected final List<Participant> players;
     /** 아직 게임에 남아 있는 플레이어 */
     protected final List<Participant> active;
+    /** 관전자 (입장 순서) */
+    private final List<Participant> spectators = new ArrayList<>();
     private final GameContext context;
     private boolean finished;
 
@@ -76,14 +81,45 @@ public abstract class GameSession {
     public void fillStartMessage(Message start) {
     }
 
+    /**
+     * 게임 도중에 들어온 관전자에게 보내는 GAME_START(spectator=true)에 지금 상태를 채운다.
+     * {@link #fillStartMessage} 다음에 호출된다. 기본: 아무것도 추가하지 않음.
+     */
+    public void fillSpectateMessage(Message start) {
+    }
+
+    // ------------------------------------------------------------------ 관전자
+
+    public boolean addSpectator(Participant p) {
+        if (players.contains(p) || spectators.contains(p)) return false;
+        return spectators.add(p);
+    }
+
+    public boolean removeSpectator(Participant p) {
+        return spectators.remove(p);
+    }
+
+    public boolean isSpectator(Participant p) {
+        return spectators.contains(p);
+    }
+
+    /** 관전자 목록 (복사본) */
+    public List<Participant> getSpectators() {
+        return new ArrayList<>(spectators);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     protected Message state() {
         return Message.of(MessageType.GAME_STATE).put("sessionId", id).put("game", type.name());
     }
 
+    /** 모든 플레이어와 관전자에게 보낸다 */
     protected void broadcast(Message message) {
         for (Participant p : players) {
+            p.send(message);
+        }
+        for (Participant p : spectators) {
             p.send(message);
         }
     }

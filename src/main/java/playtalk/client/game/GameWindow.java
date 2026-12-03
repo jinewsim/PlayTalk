@@ -25,6 +25,9 @@ import java.awt.FlowLayout;
  *
  * <p>새 게임 창은 이 클래스를 상속해 {@link #onStart}, {@link #onState}만 구현하면 된다.
  * 승패 판정은 서버가 하므로 창은 받은 상태를 그리기만 한다.
+ *
+ * <p>오른쪽에는 참가자끼리 쓰는 게임 채팅이 붙는다. 관전 중({@link GameSessionInfo#spectator()})이면
+ * 채팅은 볼 수만 있고, 게임 창은 입력을 보내지 않아야 한다. 관전자는 GAME_START에 게임별 "지금 상태"가 더 들어 있다.
  */
 public abstract class GameWindow extends JDialog {
 
@@ -39,6 +42,8 @@ public abstract class GameWindow extends JDialog {
     private final FlatButton statsButton = new FlatButton("전적 보기", FlatButton.Style.GHOST);
     private Runnable onShowStats = () -> { };
     private boolean ended;
+    private final GameChatPanel chat;
+    private final JLabel spectatorLabel = new JLabel(" ");
 
     protected GameWindow(JFrame owner, GameSessionInfo session, int width, int height) {
         super(owner, "PlayTalk - " + session.type().displayName(), false);
@@ -61,10 +66,16 @@ public abstract class GameWindow extends JDialog {
         JLabel players = new JLabel(String.join("  vs  ", session.players()));
         players.setFont(Theme.font(13));
         players.setForeground(Theme.TEXT_SUBTLE);
+        if (session.spectator()) {
+            title.setText(session.type().displayName() + "  ·  관전 중");
+        }
+        spectatorLabel.setFont(Theme.font(12));
+        spectatorLabel.setForeground(Theme.TEXT_SUBTLE);
         JPanel header = new JPanel(new BorderLayout(0, 2));
         header.setOpaque(false);
         header.add(title, BorderLayout.NORTH);
-        header.add(players, BorderLayout.SOUTH);
+        header.add(players, BorderLayout.CENTER);
+        header.add(spectatorLabel, BorderLayout.SOUTH);
 
         content.setOpaque(false);
 
@@ -79,6 +90,7 @@ public abstract class GameWindow extends JDialog {
         statsButton.setVisible(false);
         statsButton.addActionListener(e -> onShowStats.run());
         closeButton.addActionListener(e -> requestClose());
+        if (session.spectator()) closeButton.setText("관전 그만하기");
 
         JPanel footer = new JPanel(new BorderLayout(0, 8));
         footer.setOpaque(false);
@@ -99,10 +111,47 @@ public abstract class GameWindow extends JDialog {
         root.add(header, BorderLayout.NORTH);
         root.add(content, BorderLayout.CENTER);
         root.add(footer, BorderLayout.SOUTH);
-        setContentPane(root);
-        setSize(width, height);
+
+        // 오른쪽: 게임 채팅
+        chat = new GameChatPanel(session.myNickname(), session.spectator(), text -> session.send(
+                Message.of(MessageType.GAME_CHAT).put("sessionId", session.sessionId()).put("text", text)));
+        JPanel outer = new JPanel(new BorderLayout(16, 0));
+        outer.setBackground(Theme.SURFACE);
+        outer.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 16));
+        outer.add(root, BorderLayout.CENTER);
+        JPanel chatHolder = new JPanel(new BorderLayout());
+        chatHolder.setOpaque(false);
+        chatHolder.setBorder(BorderFactory.createEmptyBorder(18, 0, 18, 0));
+        chatHolder.add(chat);
+        outer.add(chatHolder, BorderLayout.EAST);
+        setContentPane(outer);
+        setSize(width + GameChatPanel.WIDTH + 32, height);
         setLocationRelativeTo(owner);
     }
+
+    /** 관전 중인지 (그러면 게임 입력을 보내지 않는다) */
+    protected boolean isSpectator() {
+        return session.spectator();
+    }
+
+    /** GAME_CHAT 수신 */
+    public void onChat(Message msg) {
+        chat.append(msg.get("from"), msg.get("text"), msg.get("time"));
+    }
+
+    /** GAME_SPECTATORS 수신: 머리글에 관전자를 보여 주고, 새로 온 사람/나간 사람을 채팅에 알린다 */
+    public void onSpectators(java.util.List<String> names) {
+        for (String n : names) {
+            if (!spectators.contains(n) && !n.equals(session.myNickname())) chat.appendNotice(n + " 님이 관전을 시작했어요.");
+        }
+        for (String n : spectators) {
+            if (!names.contains(n) && !n.equals(session.myNickname())) chat.appendNotice(n + " 님이 관전을 그만뒀어요.");
+        }
+        spectators = new java.util.ArrayList<>(names);
+        spectatorLabel.setText(names.isEmpty() ? " " : "관전 " + names.size() + "명: " + String.join(", ", names));
+    }
+
+    private java.util.List<String> spectators = new java.util.ArrayList<>();
 
     /** GAME_START 수신 (창이 열린 직후) */
     public abstract void onStart(Message start);
@@ -117,7 +166,8 @@ public abstract class GameWindow extends JDialog {
     /** GAME_END 수신: 결과 배너 표시 */
     public final void onEnd(Message end) {
         ended = true;
-        String myOutcome = Protocol.OUTCOME_DRAW;
+        chat.disableInput("게임이 끝나 더 보낼 수 없어요");
+        String myOutcome = session.spectator() ? "" : Protocol.OUTCOME_DRAW;
         for (String[] r : end.getTable("results")) {
             if (r[0].equals(session.myNickname())) myOutcome = r[1];
         }
@@ -125,6 +175,11 @@ public abstract class GameWindow extends JDialog {
         Color bg;
         Color fg;
         switch (myOutcome) {
+            case "" -> { // 관전자: 승패 대신 "게임 종료"
+                head = "게임 종료";
+                bg = Theme.SURFACE_MID;
+                fg = Theme.TEXT;
+            }
             case Protocol.OUTCOME_WIN -> {
                 head = "승리!";
                 bg = Theme.PRIMARY_SOFT;
@@ -147,7 +202,7 @@ public abstract class GameWindow extends JDialog {
                 + escape(end.get("summary")) + "</span></center></html>");
         resultBanner.setVisible(true);
         setStatus(" ");
-        rematchButton.setVisible(true);
+        rematchButton.setVisible(!session.spectator());
         statsButton.setVisible(true);
         closeButton.setText("닫기");
         closeButton.setStyle(FlatButton.Style.PRIMARY);
@@ -188,7 +243,9 @@ public abstract class GameWindow extends JDialog {
     }
 
     private void requestClose() {
-        if (!ended) {
+        if (!ended && session.spectator()) {
+            session.send(Message.of(MessageType.GAME_SPECTATE_LEAVE).put("sessionId", session.sessionId()));
+        } else if (!ended) {
             if (!Dialogs.confirm(this, Dialogs.Kind.WARNING, "게임을 나갈까요?",
                     "지금 나가면 기권으로 패배가 기록돼요.", "나가기")) return;
             session.send(Message.of(MessageType.GAME_LEAVE).put("sessionId", session.sessionId()));
