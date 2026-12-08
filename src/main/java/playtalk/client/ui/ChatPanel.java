@@ -570,7 +570,6 @@ public class ChatPanel extends JPanel {
         return lastSeq;
     }
 
-    /** ROOM_MEMBERS 수신 시: 지금 방에 있는 사람들 */
     /** 관전하기 버튼을 눌렀을 때: 인자는 관전할 게임의 참가자 닉네임 */
     public void setOnSpectate(Consumer<String> onSpectate) {
         this.onSpectate = onSpectate;
@@ -604,6 +603,7 @@ public class ChatPanel extends JPanel {
         gameBanner.repaint();
     }
 
+    /** ROOM_MEMBERS 수신 시: 지금 방에 있는 사람들 */
     public void setRoomMembers(java.util.List<String> names) {
         roomMembers = java.util.List.copyOf(names);
         refreshReceipt();
