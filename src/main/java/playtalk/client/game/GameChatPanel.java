@@ -26,7 +26,7 @@ import java.util.function.Consumer;
 
 /**
  * 게임 창 오른쪽의 채팅. 게임 참가자끼리 말을 주고받고, 관전자는 볼 수만 있다.
- * 채팅방 채팅과는 따로이며, 게임이 끝나면 더 보낼 수 없다.
+ * 채팅방 채팅과는 따로이며, 게임이 끝난 뒤에도 창이 열려 있는 동안은 참가자끼리 계속 대화할 수 있다.
  */
 public class GameChatPanel extends JPanel {
 
@@ -99,14 +99,30 @@ public class GameChatPanel extends JPanel {
     /** GAME_CHAT 수신 */
     public void append(String from, String text, String time) {
         boolean mine = from.equals(me);
-        appendText(from + (mine ? " (나)" : ""), bold(mine ? Theme.PRIMARY_DARK : Theme.avatarColor(from)));
-        appendText("  " + time + "\n", plain(Theme.TEXT_SUBTLE, 10));
+        StyledDocument doc = log.getStyledDocument();
+        int start = doc.getLength();
+        // 내가 보낸 말은 오른쪽, 남이 보낸 말은 왼쪽
+        appendText(mine ? time + "  " : from, mine ? plain(Theme.TEXT_SUBTLE, 10) : bold(Theme.avatarColor(from)));
+        appendText(mine ? "나\n" : "  " + time + "\n", mine ? bold(Theme.PRIMARY_DARK) : plain(Theme.TEXT_SUBTLE, 10));
         appendText(text + "\n\n", plain(Theme.TEXT, 13));
+        SimpleAttributeSet align = new SimpleAttributeSet();
+        StyleConstants.setAlignment(align, mine ? StyleConstants.ALIGN_RIGHT : StyleConstants.ALIGN_LEFT);
+        doc.setParagraphAttributes(start, doc.getLength() - start, align, false);
     }
 
     /** 누가 관전하러 왔다 같은 안내 */
     public void appendNotice(String text) {
+        StyledDocument doc = log.getStyledDocument();
+        int start = doc.getLength();
         appendText(text + "\n\n", plain(Theme.TEXT_SUBTLE, 11));
+        SimpleAttributeSet align = new SimpleAttributeSet();
+        StyleConstants.setAlignment(align, StyleConstants.ALIGN_CENTER);
+        doc.setParagraphAttributes(start, doc.getLength() - start, align, false);
+    }
+
+    /** 게임이 끝났을 때: 참가자는 계속 대화할 수 있고, 관전자는 계속 보기만 한다 */
+    public void gameEnded(boolean spectator) {
+        if (!spectator) hint.setText("게임이 끝나도 이 창이 열려 있는 동안 대화할 수 있어요");
     }
 
     /** 게임이 끝났거나 관전자일 때: 입력을 막고 이유를 보여 준다 */

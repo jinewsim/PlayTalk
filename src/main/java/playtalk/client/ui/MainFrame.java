@@ -6,6 +6,7 @@ import playtalk.client.net.ServerConnection;
 import playtalk.client.ui.components.FlatButton;
 import playtalk.common.Message;
 import playtalk.common.MessageType;
+import playtalk.common.Protocol;
 
 import javax.swing.BorderFactory;
 import javax.swing.JFrame;
@@ -239,6 +240,7 @@ public class MainFrame extends JFrame {
                     () -> games().openMultiGame(roomId), () -> leaveRoom(roomId), this::showHome);
             chat.showRoom(msg.get("title"), max, msg.get("owner"), msg.getBoolean("secret"));
             chat.setOnDelete(() -> deleteRoom(roomId));
+            chat.setOnSpectate(target -> games().spectate(roomId, target));
             chat.setOnTyping(typing -> connection.send(Message.of(MessageType.TYPING)
                     .put("roomId", roomId).put("typing", typing)));
             joined.put(roomId, new RoomView(roomId, max, msg.get("title"), chat));
@@ -282,6 +284,11 @@ public class MainFrame extends JFrame {
             java.util.List<String> names = new java.util.ArrayList<>();
             for (String[] r : msg.getTable("members")) names.add(r[0]);
             view.chat.setRoomMembers(names);
+            boolean iAmPlaying = false;
+            for (String[] r : msg.getTable("members")) {
+                if (r[0].equals(nickname) && Protocol.STATUS_IN_GAME.equals(r[1])) iAmPlaying = true;
+            }
+            view.chat.setGames(msg.getTable("games"), iAmPlaying);
             if (view.id == viewedRoomId) members.setMembers(msg, view.max);
         });
         connection.on(MessageType.ROOM_FAIL, msg ->
@@ -570,7 +577,17 @@ public class MainFrame extends JFrame {
         String detail = others > 0
                 ? "지금 있는 " + others + "명이 모두 방에서 내보내지고, 채팅방과 대화 기록이 사라져요. 되돌릴 수 없어요."
                 : "채팅방이 목록에서 사라지고, 대화 기록도 다시 볼 수 없어요. 되돌릴 수 없어요.";
-        if (!Dialogs.confirm(this, Dialogs.Kind.DANGER, name + "을 폭파할까요?", detail, "폭파")) return;
+        // 남은 사람이 있으면 목록 창이 폭파 확인을 겸하고, 혼자뿐이면 기존 확인 창을 쓴다
+        if (others > 0 && joined.get(roomId) != null && joined.get(roomId).members != null) {
+            FriendSuggestDialog.Result r = exitDialog(joined.get(roomId), FriendSuggestDialog.Mode.BLOW, "방을 폭파하시겠습니까?", detail);
+            if (r == null) return;
+            if (!r.newOwner().isEmpty()) { // 폭파 대신 방장을 넘기고 나간다
+                connection.send(Message.of(MessageType.ROOM_LEAVE).put("roomId", roomId).put("newOwner", r.newOwner()));
+                return;
+            }
+        } else if (!Dialogs.confirm(this, Dialogs.Kind.DANGER, name + "을 폭파할까요?", detail, "폭파")) {
+            return;
+        }
         connection.send(Message.of(MessageType.ROOM_DELETE).put("roomId", roomId));
     }
 
@@ -587,7 +604,8 @@ public class MainFrame extends JFrame {
                 if (!r[0].equals(nickname)) others.add(r[0]);
             }
             if (!others.isEmpty()) {
-                OwnerLeaveDialog.Result r = new OwnerLeaveDialog(this, view.title, others).showDialog();
+                // 방장은 이 창 하나에서 양도할 사람을 고르거나 그냥 나간다
+                FriendSuggestDialog.Result r = exitDialog(view, FriendSuggestDialog.Mode.OWNER_LEAVE, "방을 나가시겠습니까?", "방장이에요.");
                 if (r == null) return; // 취소
                 Message leave = Message.of(MessageType.ROOM_LEAVE).put("roomId", roomId);
                 if (!r.newOwner().isEmpty()) leave.put("newOwner", r.newOwner());
@@ -600,7 +618,35 @@ public class MainFrame extends JFrame {
             if (!Dialogs.confirm(this, Dialogs.Kind.DANGER, "마지막으로 나가면 방이 폭파돼요",
                     "'" + view.title + "' 채팅방에 아무도 없게 되어 방과 대화 기록이 사라져요. 나갈까요?", "나가기")) return;
         }
+        // 친구 추가할 사람이 남아 있을 때만 확인 창을 띄운다 (모두 친구면 바로 나감)
+        if (needsFriendPrompt(view) && exitDialog(view, FriendSuggestDialog.Mode.LEAVE, "방을 나가시겠습니까?", "") == null) return;
         connection.send(Message.of(MessageType.ROOM_LEAVE).put("roomId", roomId));
+    }
+
+    /** 방에 나 말고 아직 친구가 아닌(요청도 안 한) 사람이 있는지 */
+    private boolean needsFriendPrompt(RoomView view) {
+        if (view == null || view.members == null) return false;
+        for (String[] r : view.members.getTable("members")) {
+            if (!r[0].equals(nickname) && !friends.isFriendOrPending(r[0])) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 나가기/폭파 확인 창: 방에 남는 사람을 쭉 보여 주고, 친구가 아닌 사람은 + 버튼으로 바로 요청하게 한다.
+     * 반환: 확인하면 결과(방장 양도 대상 포함), 취소하면 null
+     */
+    private FriendSuggestDialog.Result exitDialog(RoomView view, FriendSuggestDialog.Mode mode, String question, String info) {
+        java.util.List<FriendSuggestDialog.Row> rows = new java.util.ArrayList<>();
+        for (String[] r : view.members.getTable("members")) {
+            String nick = r[0];
+            if (nick.equals(nickname)) continue;
+            FriendSuggestDialog.Relation rel = friends.isFriend(nick) ? FriendSuggestDialog.Relation.FRIEND
+                    : friends.isFriendOrPending(nick) ? FriendSuggestDialog.Relation.PENDING
+                    : FriendSuggestDialog.Relation.NONE;
+            rows.add(new FriendSuggestDialog.Row(nick, rel));
+        }
+        return new FriendSuggestDialog(this, mode, question, info, rows, this::requestFriend).showDialog();
     }
 
     /** 방장이 지금 보고 있는 방의 참여자를 강제퇴장시킨다 (확인 후) */

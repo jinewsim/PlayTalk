@@ -455,7 +455,8 @@ public class RoomManager {
         room.broadcast(Message.of(MessageType.ROOM_MEMBERS)
                 .put("roomId", room.getId())
                 .put("owner", room.getOwner())
-                .putTable("members", rows));
+                .putTable("members", rows)
+                .putTable("games", server.games().roomGames(room)));
     }
 
     public Message roomListMessage() {

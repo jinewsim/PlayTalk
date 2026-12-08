@@ -166,7 +166,7 @@ public abstract class GameWindow extends JDialog {
     /** GAME_END 수신: 결과 배너 표시 */
     public final void onEnd(Message end) {
         ended = true;
-        chat.disableInput("게임이 끝나 더 보낼 수 없어요");
+        chat.gameEnded(session.spectator());
         String myOutcome = session.spectator() ? "" : Protocol.OUTCOME_DRAW;
         for (String[] r : end.getTable("results")) {
             if (r[0].equals(session.myNickname())) myOutcome = r[1];

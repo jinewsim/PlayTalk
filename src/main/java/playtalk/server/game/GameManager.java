@@ -15,6 +15,7 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -44,7 +45,17 @@ public class GameManager implements GameContext {
     private final Map<Integer, Lobby> lobbies = new HashMap<>();
     /** sessionId → 게임이 시작된 채팅방 */
     private final Map<String, ChatRoom> sessionRooms = new HashMap<>();
+    /** 끝난 게임의 채팅 상대. 게임이 끝나도 창이 열려 있는 동안은 계속 대화할 수 있다 (오래된 것부터 버린다) */
+    private final Map<String, EndedChat> endedChats = new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, EndedChat> eldest) {
+            return size() > 100;
+        }
+    };
     private long sequence;
+
+    private record EndedChat(List<Participant> players, List<Participant> spectators) {
+    }
 
     private record Invite(String id, ClientHandler from, ClientHandler to, GameType type, Cancellable timer) {
     }
@@ -385,6 +396,7 @@ public class GameManager implements GameContext {
         for (Participant p : session.getPlayers()) p.send(end);
 
         for (Participant p : session.getSpectators()) p.send(end);
+        endedChats.put(session.getId(), new EndedChat(new ArrayList<>(session.getPlayers()), session.getSpectators()));
 
         Log.info("게임 종료 %s: %s", session.getId(), result.summary());
         if (room != null) {
@@ -422,25 +434,48 @@ public class GameManager implements GameContext {
 
     /** 게임 참가자끼리 하는 채팅. 관전자는 볼 수만 있다 */
     private synchronized void gameChat(ClientHandler user, Message msg) {
-        GameSession session = sessions.get(msg.get("sessionId"));
-        if (session == null) {
+        String sessionId = msg.get("sessionId");
+        GameSession session = sessions.get(sessionId);
+        List<Participant> players;
+        List<Participant> spectators;
+        if (session != null) {
+            players = session.getPlayers();
+            spectators = session.getSpectators();
+        } else if (endedChats.get(sessionId) instanceof EndedChat ended) {
+            players = ended.players();
+            spectators = ended.spectators();
+        } else {
             user.sendError("이미 끝난 게임입니다.");
             return;
         }
-        if (!session.getPlayers().contains(user)) {
-            user.sendError(session.isSpectator(user) ? "관전 중에는 채팅을 볼 수만 있어요." : "진행 중인 게임이 아닙니다.");
+        if (!players.contains(user)) {
+            user.sendError(spectators.contains(user) ? "관전 중에는 채팅을 볼 수만 있어요." : "진행 중인 게임이 아닙니다.");
             return;
         }
         String text = msg.get("text").strip();
         if (text.isEmpty()) return;
         if (text.length() > Protocol.GAME_CHAT_MAX_LENGTH) text = text.substring(0, Protocol.GAME_CHAT_MAX_LENGTH);
-        Message chat = Message.of(MessageType.GAME_CHAT).put("sessionId", session.getId())
+        Message chat = Message.of(MessageType.GAME_CHAT).put("sessionId", sessionId)
                 .put("from", user.nickname()).put("text", text).put("time", LocalTime.now().format(CHAT_TIME));
-        for (Participant p : session.getPlayers()) p.send(chat);
-        for (Participant p : session.getSpectators()) p.send(chat);
+        for (Participant p : players) p.send(chat);
+        for (Participant p : spectators) p.send(chat);
     }
 
     // =================================================================== 관전
+
+    /** 이 방에서 진행 중인 게임 목록: {게임 이름, 참가자(대표 한 명)} — 방 사람들에게 "관전하기" 버튼을 보여 주기 위한 것 */
+    public synchronized List<String[]> roomGames(ChatRoom room) {
+        List<String[]> rows = new ArrayList<>();
+        for (Map.Entry<String, ChatRoom> e : sessionRooms.entrySet()) {
+            if (e.getValue() != room) continue;
+            GameSession session = sessions.get(e.getKey());
+            if (session == null || session.getPlayers().isEmpty()) continue;
+            List<String> names = new ArrayList<>();
+            for (Participant p : session.getPlayers()) names.add(p.nickname());
+            rows.add(new String[]{session.getType().displayName(), names.get(0), String.join(", ", names)});
+        }
+        return rows;
+    }
 
     /** 같은 채팅방 사람이 그 방에서 하고 있는 게임을 관전한다 */
     private synchronized void spectate(ClientHandler user, Message msg) {
