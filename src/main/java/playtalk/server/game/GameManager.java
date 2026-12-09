@@ -440,12 +440,13 @@ public class GameManager implements GameContext {
     private synchronized void gameChat(ClientHandler user, Message msg) {
         String sessionId = msg.get("sessionId");
         GameSession session = sessions.get(sessionId);
+        EndedChat ended = session == null ? endedChats.get(sessionId) : null;
         List<Participant> players;
         List<Participant> spectators;
         if (session != null) {
             players = session.getPlayers();
             spectators = session.getSpectators();
-        } else if (endedChats.get(sessionId) instanceof EndedChat ended) {
+        } else if (ended != null) { // Java 17 호환: 같은 타입에 대한 instanceof 패턴은 21부터 됨
             players = ended.players();
             spectators = ended.spectators();
         } else {
