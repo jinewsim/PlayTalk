@@ -207,6 +207,7 @@ public class ServerSmokeTest {
     a.send(Message.of(MessageType.GAME_INVITE).put("target","민수").put("game","TIC_TAC_TOE"));
     Message vinv=b.await(MessageType.GAME_INVITE); b.send(Message.of(MessageType.GAME_INVITE_REPLY).put("inviteId",vinv.get("inviteId")).put("accept",true));
     String vs=a.await(MessageType.GAME_START, m->m.getInt("roomId",-1)==vr).get("sessionId"); b.await(MessageType.GAME_START, m->m.get("sessionId").equals(vs));
+    check(d.await(MessageType.ROOM_MEMBERS, m->m.getInt("roomId",-1)==vr && !m.getTable("games").isEmpty() && m.getTable("games").get(0)[1].equals("Alex"))!=null,"room members message lists the running game for the spectate button");
     a.send(Message.of(MessageType.GAME_ACTION).put("sessionId",vs).put("cell",4)); a.await(MessageType.GAME_STATE, m->m.get("sessionId").equals(vs) && m.getInt("last",-1)==4);
     e.send(Message.of(MessageType.GAME_SPECTATE).put("roomId",vr).put("target","Alex")); check(e.await(MessageType.ERROR, m->m.get("text").contains("입장"))!=null,"someone outside the room cannot spectate");
     b.send(Message.of(MessageType.GAME_SPECTATE).put("roomId",vr).put("target","Alex")); check(b.await(MessageType.ERROR, m->m.get("text").contains("게임 중에는"))!=null,"a player cannot spectate");
@@ -229,7 +230,12 @@ public class ServerSmokeTest {
     b.send(Message.of(MessageType.GAME_ACTION).put("sessionId",vs).put("cell",1)); b.await(MessageType.GAME_STATE, m->m.get("sessionId").equals(vs) && m.getInt("last",-1)==1);
     a.send(Message.of(MessageType.GAME_ACTION).put("sessionId",vs).put("cell",5));
     check(d.await(MessageType.GAME_END, m->m.get("sessionId").equals(vs))!=null,"spectator gets the game result");
-    a.send(Message.of(MessageType.GAME_CHAT).put("sessionId",vs).put("text","끝났지?")); check(a.await(MessageType.ERROR, m->m.get("text").contains("끝난"))!=null,"no game chat after the game ends");
+    a.send(Message.of(MessageType.GAME_CHAT).put("sessionId",vs).put("text","끝났지?"));
+    check(b.await(MessageType.GAME_CHAT, m->m.get("text").equals("끝났지?"))!=null,"players can still chat after the game ends");
+    check(d.await(MessageType.GAME_CHAT, m->m.get("text").equals("끝났지?"))!=null,"spectator still reads chat after the game ends");
+    d.send(Message.of(MessageType.GAME_CHAT).put("sessionId",vs).put("text","훈수2")); check(d.await(MessageType.ERROR, m->m.get("text").contains("볼 수만"))!=null,"spectator still cannot send after the game ends");
+    e.send(Message.of(MessageType.GAME_CHAT).put("sessionId",vs).put("text","끼어들기2")); check(e.await(MessageType.ERROR)!=null,"outsider cannot send after the game ends");
+    a.send(Message.of(MessageType.GAME_CHAT).put("sessionId","nope").put("text","x")); check(a.await(MessageType.ERROR, m->m.get("text").contains("끝난"))!=null,"unknown session chat is rejected");
     // 다인용(폭탄 돌리기) 도중 관전: 지금 폭탄을 가진 사람을 알려 준다
     b.send(Message.of(MessageType.LOBBY_OPEN).put("game","BOMB").put("roomId",vr)); String blid=a.await(MessageType.LOBBY_STATE, m->m.getInt("roomId",-1)==vr).get("lobbyId");
     a.send(Message.of(MessageType.LOBBY_JOIN).put("lobbyId",blid)); b.await(MessageType.LOBBY_STATE, m->m.get("lobbyId").equals(blid) && m.getList("players").size()==2);

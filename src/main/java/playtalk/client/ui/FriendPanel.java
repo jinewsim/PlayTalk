@@ -53,6 +53,7 @@ public class FriendPanel extends JPanel {
     private Runnable onListChanged = () -> { };
     /** 이미 친구이거나, 친구 요청을 주고받는 중인 닉네임 (방 참여자 목록에서 + 버튼을 숨기는 데 쓴다) */
     private java.util.Set<String> related = java.util.Set.of();
+    private java.util.Set<String> friendNames = java.util.Set.of();
 
     private final JTextField input = new JTextField();
     private final JLabel noticeLabel = new JLabel(" ");
@@ -133,6 +134,11 @@ public class FriendPanel extends JPanel {
         return related.contains(nickname);
     }
 
+    /** 이미 친구인 사람인지 (친구 요청만 오간 사이는 아님) */
+    public boolean isFriend(String nickname) {
+        return friendNames.contains(nickname);
+    }
+
     /** FRIEND_LIST 수신 */
     public void setFriendList(Message msg) {
         List<Friend> friends = new ArrayList<>();
@@ -175,6 +181,9 @@ public class FriendPanel extends JPanel {
         names.addAll(sent);
         friends.forEach(f -> names.add(f.nickname()));
         related = names;
+        java.util.Set<String> fn = new java.util.HashSet<>();
+        friends.forEach(f -> fn.add(f.nickname()));
+        friendNames = fn;
 
         if (!received.isEmpty()) {
             content.add(section("받은 요청  " + received.size(), Theme.PRIMARY_DARK));

@@ -52,6 +52,8 @@ public class ChatPanel extends JPanel {
     private Runnable onDelete = () -> { };
     private String owner = "";
     private int memberCount;
+    private final JPanel gameBanner = new JPanel();
+    private Consumer<String> onSpectate = target -> { };
     private final MessageList messages = new MessageList();
     private final JScrollPane scroll = new JScrollPane(messages);
     private final EmoticonInput input = new EmoticonInput(2);
@@ -272,7 +274,14 @@ public class ChatPanel extends JPanel {
         bottom.add(inputBox, BorderLayout.CENTER);
         bottom.add(hintRow, BorderLayout.SOUTH);
 
-        room.add(header, BorderLayout.NORTH);
+        gameBanner.setLayout(new BoxLayout(gameBanner, BoxLayout.Y_AXIS));
+        gameBanner.setBackground(Theme.SURFACE_LOW);
+        gameBanner.setVisible(false);
+        JPanel north = new JPanel(new BorderLayout());
+        north.setOpaque(false);
+        north.add(header, BorderLayout.NORTH);
+        north.add(gameBanner, BorderLayout.SOUTH);
+        room.add(north, BorderLayout.NORTH);
         room.add(scroll, BorderLayout.CENTER);
         room.add(bottom, BorderLayout.SOUTH);
         return room;
@@ -559,6 +568,39 @@ public class ChatPanel extends JPanel {
 
     public long getLastSeq() {
         return lastSeq;
+    }
+
+    /** 관전하기 버튼을 눌렀을 때: 인자는 관전할 게임의 참가자 닉네임 */
+    public void setOnSpectate(Consumer<String> onSpectate) {
+        this.onSpectate = onSpectate;
+    }
+
+    /**
+     * 이 방에서 진행 중인 게임 안내 줄. 각 줄은 {게임 이름, 대표 참가자, 참가자 전체}.
+     * 내가 게임 중이거나 진행 중인 게임이 없으면 숨긴다.
+     */
+    public void setGames(java.util.List<String[]> games, boolean iAmPlaying) {
+        gameBanner.removeAll();
+        if (!iAmPlaying) {
+            for (String[] g : games) {
+                JPanel row = new JPanel(new BorderLayout(10, 0));
+                row.setOpaque(false);
+                row.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.BORDER_SOFT), Theme.padding(6, 18)));
+                JLabel label = new JLabel("[" + g[0] + "] " + g[2] + " 님이 게임 중이에요");
+                label.setFont(Theme.font(12));
+                label.setForeground(Theme.TEXT_MUTED);
+                FlatButton watch = new FlatButton("관전하기", FlatButton.Style.SECONDARY);
+                watch.setFont(Theme.bold(12));
+                watch.addActionListener(e -> onSpectate.accept(g[1]));
+                row.add(label, BorderLayout.CENTER);
+                row.add(watch, BorderLayout.EAST);
+                gameBanner.add(row);
+            }
+        }
+        gameBanner.setVisible(gameBanner.getComponentCount() > 0);
+        gameBanner.revalidate();
+        gameBanner.repaint();
     }
 
     /** ROOM_MEMBERS 수신 시: 지금 방에 있는 사람들 */

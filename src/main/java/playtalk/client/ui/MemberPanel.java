@@ -120,11 +120,7 @@ public class MemberPanel extends JPanel {
                     memberList.repaint();
                 }
                 memberList.setCursor(Cursor.getPredefinedCursor(button == NONE ? Cursor.DEFAULT_CURSOR : Cursor.HAND_CURSOR));
-                String addTip = "친구 추가";
-                if (button == ADD && idx >= 0 && friends.isFriendOrPending(members.get(idx).nickname())) {
-                    addTip = "이미 친구이거나 요청 중이에요";
-                }
-                memberList.setToolTipText(button == ADD ? addTip : button == KICK ? "방에서 퇴출" : null);
+                memberList.setToolTipText(button == ADD ? "친구 추가" : button == KICK ? "방에서 퇴출" : null);
             }
         });
         memberList.addMouseListener(new MouseAdapter() {
@@ -143,7 +139,6 @@ public class MemberPanel extends JPanel {
                 String nick = members.get(idx).nickname();
                 int button = buttonAt(idx, e.getPoint());
                 if (button == ADD) {
-                    if (friends.isFriendOrPending(nick)) return; // 이미 친구이거나 요청 중
                     friends.requestFriend(nick);
                     // 결과 메시지가 친구 탭에 뜨므로 그 탭으로 보여 준다
                     cards.show(cardPanel, "friends");
@@ -347,8 +342,10 @@ public class MemberPanel extends JPanel {
                 kick = new Rectangle(right - KICK_W, y, KICK_W, BUTTON_H);
                 right -= KICK_W + BUTTON_GAP;
             }
-            // 친구이거나 요청 중이어도 자리는 그대로 두고 흐리게 그린다 (모든 참여자 줄에 + 가 보인다)
-            add = new Rectangle(right - ADD_W, y, ADD_W, BUTTON_H);
+            // 이미 친구이거나 친구 요청 중인 사람에게는 + 버튼을 보이지 않는다
+            if (!friends.isFriendOrPending(m.nickname())) {
+                add = new Rectangle(right - ADD_W, y, ADD_W, BUTTON_H);
+            }
         }
         return new Rectangle[]{add, kick};
     }
@@ -368,7 +365,8 @@ public class MemberPanel extends JPanel {
         if (m.nickname().equals(myNickname)) return 0;
         int w = BUTTON_RIGHT_PAD;
         if (iAmOwner()) w += KICK_W + BUTTON_GAP;
-        return w + ADD_W + BUTTON_GAP;
+        if (!friends.isFriendOrPending(m.nickname())) w += ADD_W + BUTTON_GAP;
+        return w;
     }
 
     private static JScrollPane scroll(JList<?> list) {
@@ -443,11 +441,10 @@ public class MemberPanel extends JPanel {
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         if (rects[0] != null) {
             Rectangle r = rects[0];
-            boolean done = friends.isFriendOrPending(m.nickname());
-            boolean hover = !done && index == hoverIndex && hoverButton == ADD;
+            boolean hover = index == hoverIndex && hoverButton == ADD;
             g2.setColor(hover ? Theme.PRIMARY : Theme.SURFACE_HIGH);
             g2.fillRoundRect(r.x, r.y, r.width, r.height, 10, 10);
-            g2.setColor(hover ? Color.WHITE : done ? Theme.TEXT_SUBTLE : Theme.PRIMARY_DARK);
+            g2.setColor(hover ? Color.WHITE : Theme.PRIMARY_DARK);
             g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             int cx = r.x + r.width / 2;
             int cy = r.y + r.height / 2;
