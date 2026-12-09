@@ -59,7 +59,13 @@ public class GameController {
         connection.on(MessageType.GAME_STATE, this::onGameState);
         connection.on(MessageType.GAME_END, this::onGameEnd);
         connection.on(MessageType.GAME_CHAT, msg -> {
+            // 게임이 끝난 창은 windows에서 빠져 endedWindows로 옮겨지므로 거기서도 찾는다
             GameWindow w = windows.get(msg.get("sessionId"));
+            if (w == null) {
+                for (GameWindow e : endedWindows) {
+                    if (e.session.sessionId().equals(msg.get("sessionId")) && e.isDisplayable()) w = e;
+                }
+            }
             if (w != null) w.onChat(msg);
         });
         connection.on(MessageType.GAME_SPECTATORS, msg -> {

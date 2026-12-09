@@ -363,7 +363,10 @@ public class GameManager implements GameContext {
 
     private synchronized void leaveGame(ClientHandler user, Message msg) {
         GameSession session = sessions.get(msg.get("sessionId"));
-        if (session == null) return;
+        if (session == null) { // 끝난 게임: 결과 창을 닫았다는 뜻. 그 게임 채팅에서만 빠진다
+            leaveEndedChat(user, msg.get("sessionId"));
+            return;
+        }
         leaveSession(session, user);
     }
 
@@ -396,7 +399,8 @@ public class GameManager implements GameContext {
         for (Participant p : session.getPlayers()) p.send(end);
 
         for (Participant p : session.getSpectators()) p.send(end);
-        endedChats.put(session.getId(), new EndedChat(new ArrayList<>(session.getPlayers()), session.getSpectators()));
+        // 기권하거나 나간 사람은 창을 이미 닫았으므로 끝난 뒤 대화 상대에서 뺀다
+        endedChats.put(session.getId(), new EndedChat(session.getActivePlayers(), session.getSpectators()));
 
         Log.info("게임 종료 %s: %s", session.getId(), result.summary());
         if (room != null) {
@@ -469,9 +473,11 @@ public class GameManager implements GameContext {
         for (Map.Entry<String, ChatRoom> e : sessionRooms.entrySet()) {
             if (e.getValue() != room) continue;
             GameSession session = sessions.get(e.getKey());
-            if (session == null || session.getPlayers().isEmpty()) continue;
+            if (session == null) continue;
+            // 기권하거나 나간 사람은 빼야 "관전하기"가 그 사람을 대상으로 보내져 실패하지 않는다
             List<String> names = new ArrayList<>();
-            for (Participant p : session.getPlayers()) names.add(p.nickname());
+            for (Participant p : session.getActivePlayers()) names.add(p.nickname());
+            if (names.isEmpty()) continue;
             rows.add(new String[]{session.getType().displayName(), names.get(0), String.join(", ", names)});
         }
         return rows;
@@ -518,6 +524,26 @@ public class GameManager implements GameContext {
     private synchronized void stopSpectating(ClientHandler user, Message msg) {
         GameSession session = sessions.get(msg.get("sessionId"));
         if (session != null && session.removeSpectator(user)) sendSpectators(session);
+        if (session == null) leaveEndedChat(user, msg.get("sessionId"));
+    }
+
+    /**
+     * 끝난 게임의 채팅에서 빠진다 (결과 창을 닫았거나 연결이 끊김).
+     * 참가자가 빠지면 남은 사람에게 알리고, 대화할 참가자가 한 명 이하로 남으면 입력을 막게 한다.
+     */
+    private void leaveEndedChat(ClientHandler user, String sessionId) {
+        EndedChat ended = sessionId == null ? null : endedChats.get(sessionId);
+        if (ended == null) return;
+        ended.spectators().remove(user);
+        if (!ended.players().remove(user)) return;
+        boolean open = ended.players().size() >= 2;
+        Message notice = Message.of(MessageType.GAME_CHAT).put("sessionId", sessionId)
+                .put("from", "").put("text", user.nickname() + " 님이 나갔어요.")
+                .put("time", LocalTime.now().format(CHAT_TIME))
+                .put("notice", true).put("open", open);
+        for (Participant p : ended.players()) p.send(notice);
+        for (Participant p : ended.spectators()) p.send(notice);
+        if (ended.players().isEmpty()) endedChats.remove(sessionId);
     }
 
     /** 관전자가 바뀌면 참가자와 관전자 모두에게 관전자 명단을 알린다 */
@@ -564,6 +590,7 @@ public class GameManager implements GameContext {
         Lobby lobby = findLobbyOf(user);
         if (lobby != null) removeFromLobby(lobby, user);
         removeSpectator(user, null);
+        for (String endedId : new ArrayList<>(endedChats.keySet())) leaveEndedChat(user, endedId);
 
         GameSession session = sessions.get(user.getGameSessionId());
         if (session != null) leaveSession(session, user);

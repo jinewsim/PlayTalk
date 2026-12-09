@@ -157,4 +157,9 @@ public abstract class GameSession {
     public List<Participant> getPlayers() {
         return players;
     }
+
+    /** 아직 게임에 남아 있는 참가자 (기권하거나 나간 사람은 빠진다) */
+    public List<Participant> getActivePlayers() {
+        return new ArrayList<>(active);
+    }
 }
