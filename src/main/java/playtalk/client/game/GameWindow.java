@@ -54,6 +54,14 @@ public abstract class GameWindow extends JDialog {
             public void windowClosing(WindowEvent e) {
                 requestClose();
             }
+
+            @Override
+            public void windowClosed(WindowEvent e) {
+                // 끝난 게임의 창을 닫으면(닫기 버튼, 새 게임 시작 등 어떤 경로든) 그 게임 채팅에서 빠진다고 서버에 알린다
+                if (!ended) return;
+                session.send(Message.of(session.spectator() ? MessageType.GAME_SPECTATE_LEAVE : MessageType.GAME_LEAVE)
+                        .put("sessionId", session.sessionId()));
+            }
         });
 
         JPanel root = new JPanel(new BorderLayout(0, 12));
@@ -136,6 +144,11 @@ public abstract class GameWindow extends JDialog {
 
     /** GAME_CHAT 수신 */
     public void onChat(Message msg) {
+        if (msg.getBoolean("notice")) { // 끝난 게임에서 누가 창을 닫고 나감
+            chat.appendNotice(msg.get("text"));
+            if (!msg.getBoolean("open") && !session.spectator()) chat.disableInput("대화할 상대가 모두 나갔어요");
+            return;
+        }
         chat.append(msg.get("from"), msg.get("text"), msg.get("time"));
     }
 

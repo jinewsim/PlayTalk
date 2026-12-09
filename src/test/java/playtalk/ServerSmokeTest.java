@@ -236,6 +236,10 @@ public class ServerSmokeTest {
     d.send(Message.of(MessageType.GAME_CHAT).put("sessionId",vs).put("text","훈수2")); check(d.await(MessageType.ERROR, m->m.get("text").contains("볼 수만"))!=null,"spectator still cannot send after the game ends");
     e.send(Message.of(MessageType.GAME_CHAT).put("sessionId",vs).put("text","끼어들기2")); check(e.await(MessageType.ERROR)!=null,"outsider cannot send after the game ends");
     a.send(Message.of(MessageType.GAME_CHAT).put("sessionId","nope").put("text","x")); check(a.await(MessageType.ERROR, m->m.get("text").contains("끝난"))!=null,"unknown session chat is rejected");
+    // 끝난 게임의 결과 창을 닫으면 남은 사람에게 알리고, 상대가 없으면 입력을 막게 한다
+    b.send(Message.of(MessageType.GAME_LEAVE).put("sessionId",vs));
+    check(a.await(MessageType.GAME_CHAT, m->m.get("sessionId").equals(vs) && m.getBoolean("notice") && m.get("text").contains("민수") && !m.getBoolean("open"))!=null,"closing an ended game window tells the other player");
+    check(d.await(MessageType.GAME_CHAT, m->m.get("sessionId").equals(vs) && m.getBoolean("notice"))!=null,"spectator also sees that a player closed the window");
     // 다인용(폭탄 돌리기) 도중 관전: 지금 폭탄을 가진 사람을 알려 준다
     b.send(Message.of(MessageType.LOBBY_OPEN).put("game","BOMB").put("roomId",vr)); String blid=a.await(MessageType.LOBBY_STATE, m->m.getInt("roomId",-1)==vr).get("lobbyId");
     a.send(Message.of(MessageType.LOBBY_JOIN).put("lobbyId",blid)); b.await(MessageType.LOBBY_STATE, m->m.get("lobbyId").equals(blid) && m.getList("players").size()==2);
@@ -248,6 +252,18 @@ public class ServerSmokeTest {
     d.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr));
     check(a.await(MessageType.GAME_SPECTATORS, m->m.get("sessionId").equals(bs) && m.getList("spectators").isEmpty())!=null,"leaving the room stops spectating");
     a.send(Message.of(MessageType.GAME_LEAVE).put("sessionId",bs)); b.await(MessageType.GAME_END, m->m.get("sessionId").equals(bs));
+    // 3명 폭탄 돌리기에서 맨 앞 참가자가 나가면 "관전하기" 줄에서 빠진다 (나간 사람을 관전 대상으로 보내지 않게)
+    d.send(Message.of(MessageType.ROOM_JOIN).put("roomId",vr)); d.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==vr);
+    b.send(Message.of(MessageType.LOBBY_OPEN).put("game","BOMB").put("roomId",vr)); String blid2=a.await(MessageType.LOBBY_STATE, m->m.getInt("roomId",-1)==vr && !m.get("lobbyId").equals(blid)).get("lobbyId");
+    a.send(Message.of(MessageType.LOBBY_JOIN).put("lobbyId",blid2)); d.send(Message.of(MessageType.LOBBY_JOIN).put("lobbyId",blid2));
+    b.await(MessageType.LOBBY_STATE, m->m.get("lobbyId").equals(blid2) && m.getList("players").size()==3);
+    b.send(Message.of(MessageType.LOBBY_START).put("lobbyId",blid2));
+    String bs2=a.await(MessageType.GAME_START, m->m.get("game").equals("BOMB") && !m.get("sessionId").equals(bs)).get("sessionId");
+    b.send(Message.of(MessageType.GAME_LEAVE).put("sessionId",bs2));
+    Message gm=a.await(MessageType.ROOM_MEMBERS, m->m.getInt("roomId",-1)==vr && !m.getTable("games").isEmpty() && !m.getTable("games").get(0)[2].contains("민수"));
+    check(!gm.getTable("games").get(0)[1].equals("민수"),"a player who quit is dropped from the spectate banner");
+    a.send(Message.of(MessageType.GAME_LEAVE).put("sessionId",bs2)); d.await(MessageType.GAME_END, m->m.get("sessionId").equals(bs2));
+    d.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr)); d.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==vr);
     a.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr)); b.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr)); b.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==vr);
 
     // 귓속말: 채팅방과 상관없이 접속 중인 한 사람에게만

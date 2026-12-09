@@ -44,7 +44,7 @@ C→S: 클라이언트 → 서버, S→C: 서버 → 클라이언트
 | `ROOM_KICK` | C→S | roomId, target | 방장만(공개방, 비밀방 모두). 참여자를 강제퇴장. 방장 자신은 불가. 다시 들어오는 것은 막지 않는다 |
 | `ROOM_KICKED` | S→C | roomId, title | 방장이 나를 강제퇴장시킴. 이어서 `ROOM_LEFT`는 오지 않는다 |
 | `ROOM_DESTROYED` | S→C | roomId, title | 방장이 방을 폭파함. 이어서 `ROOM_LEFT`는 오지 않는다 |
-| `ROOM_MEMBERS` | S→C | roomId, owner, members(표: nickname, status `IDLE`/`IN_GAME`/`OFFLINE`) | 방 인원/상태 변동 시 방 전체에게. `games`(표: 게임 이름, 대표 참가자, 참가자 전체)는 그 방에서 진행 중인 게임 — 클라이언트가 "관전하기" 버튼을 보여 주는 데 씀. `OFFLINE`은 서버가 다시 켜진 뒤 아직 다시 로그인하지 않은 참여자 (인원 수에 포함, 방장이 퇴출·방장 지정 가능) |
+| `ROOM_MEMBERS` | S→C | roomId, owner, members(표: nickname, status `IDLE`/`IN_GAME`/`OFFLINE`) | 방 인원/상태 변동 시 방 전체에게. `games`(표: 게임 이름, 대표 참가자, 참가자 전체 — 기권하거나 나간 사람은 빠짐)는 그 방에서 진행 중인 게임 — 클라이언트가 "관전하기" 버튼을 보여 주는 데 씀. `OFFLINE`은 서버가 다시 켜진 뒤 아직 다시 로그인하지 않은 참여자 (인원 수에 포함, 방장이 퇴출·방장 지정 가능) |
 | `ROOM_FAIL` | S→C | reason | 인원 초과 등 |
 
 서버를 끌 때는 참여자를 방에서 빼지 않습니다. 방 참여자 명단은 `data/room_members.tsv`(한 줄에 방 id, 닉네임들)에 참여자가 바뀔 때마다 저장되고,
@@ -98,9 +98,9 @@ C→S: 클라이언트 → 서버, S→C: 서버 → 클라이언트
 | `GAME_ACTION` | C→S | sessionId + 게임별 값 | |
 | `GAME_STATE` | S→C | sessionId, game + 게임별 값 | |
 | `GAME_END` | S→C | sessionId, game, results(표: nickname, `WIN`/`LOSS`/`DRAW`), summary | |
-| `GAME_LEAVE` | C→S | sessionId | 기권. 연결이 끊긴 경우도 같은 처리 |
+| `GAME_LEAVE` | C→S | sessionId | 기권. 연결이 끊긴 경우도 같은 처리. 이미 끝난 게임이면 결과 창을 닫았다는 뜻으로, 그 게임 채팅에서만 빠진다 |
 | `GAME_CHAT` | C→S | sessionId, text | 게임 참가자만 보낼 수 있음 (관전자는 `ERROR`). 게임이 끝난 뒤에도 참가자는 계속 보낼 수 있음 (서버가 최근 100게임의 참가자를 기억, 모르는 게임은 `ERROR`). 최대 200자 |
-| `GAME_CHAT` | S→C | sessionId, from, text, time | 그 게임의 참가자와 관전자에게 |
+| `GAME_CHAT` | S→C | sessionId, from, text, time (+ notice, open) | 그 게임의 참가자와 관전자에게. 끝난 게임에서 누가 창을 닫으면 notice=`true`(from은 빈 값)로 알리고, 대화할 참가자가 한 명 이하로 남으면 open=`false` |
 | `GAME_SPECTATE` | C→S | roomId, target | 관전. 나와 target이 그 채팅방에 있고, target의 게임이 그 방에서 시작한 게임이어야 함. 게임 중인 사람은 관전 불가 |
 | `GAME_START` (관전) | S→C | 위 `GAME_START` + spectator=`true` + 게임별 "지금 상태" | 관전을 시작한 사람에게만. 이후 `GAME_STATE`, `GAME_CHAT`, `GAME_END`를 참가자와 똑같이 받음 |
 | `GAME_SPECTATE_LEAVE` | C→S | sessionId | 관전 그만하기. 관전 중에 그 방을 나가거나 연결이 끊겨도 같은 처리 |
