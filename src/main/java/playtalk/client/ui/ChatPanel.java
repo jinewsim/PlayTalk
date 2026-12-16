@@ -199,7 +199,7 @@ public class ChatPanel extends JPanel {
         scroll.getVerticalScrollBar().setUnitIncrement(16);
 
         // ---- input
-        input.setFont(Theme.font(14));
+        input.setFont(Theme.font(15));
         input.setForeground(Theme.TEXT);
         input.setOpaque(false);
         input.setBorder(Theme.padding(6, 4));
@@ -235,7 +235,7 @@ public class ChatPanel extends JPanel {
         });
 
         JButton emoji = new FlatButton("", FlatButton.Style.GHOST);
-        ImageIcon smile = EmoticonIcons.get("smile", 22);
+        ImageIcon smile = EmoticonIcons.get("smile", 24);
         if (smile != null) emoji.setIcon(smile); else emoji.setText(":)");
         emoji.setToolTipText("이모티콘");
         emoji.setBorder(Theme.padding(6, 6));
@@ -359,7 +359,7 @@ public class ChatPanel extends JPanel {
         grid.setBackground(Theme.SURFACE);
         for (String name : Emoticons.NAMES) {
             JButton b = new FlatButton("", FlatButton.Style.GHOST);
-            ImageIcon icon = EmoticonIcons.get(name, 32);
+            ImageIcon icon = EmoticonIcons.get(name, 36);
             if (icon != null) b.setIcon(icon); else b.setText(name);
             b.setToolTipText(Emoticons.code(name));
             b.setBorder(Theme.padding(4, 4));
@@ -523,8 +523,8 @@ public class ChatPanel extends JPanel {
             t.setForeground(Theme.TEXT_SUBTLE);
             if (!mine) {
                 JLabel name = new JLabel(from);
-                name.setFont(Theme.bold(13));
-                name.setForeground(Theme.avatarColor(from));
+                name.setFont(Theme.semibold(14));
+                name.setForeground(mine ? Theme.PRIMARY_DARK : Theme.TEXT);
                 head.add(name);
             }
             head.add(t);
@@ -664,8 +664,6 @@ public class ChatPanel extends JPanel {
                 + readers.get(readers.size() - 1) + "님이 읽음";
     }
 
-    private static final Color WHISPER = new Color(0x7C3AED);
-    private static final Color WHISPER_SOFT = new Color(0xEDE9FE);
 
     /** 귓속말: 보라색 말풍선으로 보여 준다 (나와 상대에게만 보이는 메시지) */
     public void appendWhisper(String from, String to, String text, String time) {
@@ -681,14 +679,14 @@ public class ChatPanel extends JPanel {
         head.setOpaque(false);
         JLabel tag = new JLabel(mine ? "귓속말 → " + to : "귓속말 ← " + from);
         tag.setFont(Theme.bold(12));
-        tag.setForeground(WHISPER);
+        tag.setForeground(Theme.WHISPER);
         JLabel t = new JLabel(time);
         t.setFont(Theme.font(11));
         t.setForeground(Theme.TEXT_SUBTLE);
         head.add(tag);
         head.add(t);
 
-        RoundedPanel box = new RoundedPanel(new BorderLayout(), WHISPER_SOFT, 10);
+        RoundedPanel box = new RoundedPanel(new BorderLayout(), Theme.WHISPER_SOFT, 10);
         box.setBorder(Theme.padding(6, 10));
         box.add(richText(text), BorderLayout.CENTER);
         JPanel bubbleWrap = new JPanel(new BorderLayout());
@@ -711,7 +709,11 @@ public class ChatPanel extends JPanel {
     }
 
     public void appendSystem(String text) {
-        appendNotice(text, Theme.TEXT_SUBTLE, Theme.SURFACE_LOW);
+        if (text.startsWith("[결과] ")) {
+            appendNotice("★  " + text.substring(5), Theme.PRIMARY_DARK, Theme.PRIMARY_SOFT);
+        } else {
+            appendNotice(text, Theme.TEXT_SUBTLE, Theme.SURFACE_LOW);
+        }
     }
 
     public void appendError(String text) {
@@ -814,12 +816,12 @@ public class ChatPanel extends JPanel {
         pane.setEditable(false);
         pane.setOpaque(false);
         pane.setBorder(null);
-        pane.setFont(Theme.font(14));
+        pane.setFont(Theme.font(15));
         pane.setForeground(Theme.TEXT);
         StyledDocument doc = pane.getStyledDocument();
         SimpleAttributeSet textStyle = new SimpleAttributeSet();
-        StyleConstants.setFontFamily(textStyle, Theme.font(14).getFamily());
-        StyleConstants.setFontSize(textStyle, 14);
+        StyleConstants.setFontFamily(textStyle, Theme.font(15).getFamily());
+        StyleConstants.setFontSize(textStyle, 15);
         StyleConstants.setForeground(textStyle, Theme.TEXT);
         boolean onlyEmoticons = isOnlyEmoticons(text);
         try {

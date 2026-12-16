@@ -36,6 +36,7 @@ public abstract class GameWindow extends JDialog {
     protected final JPanel content = new JPanel(new BorderLayout());
     private final JLabel statusLabel = new JLabel(" ", SwingConstants.CENTER);
     private final RoundedPanel resultBanner = new RoundedPanel(new BorderLayout(), Theme.SURFACE_LOW, 10);
+    private final JLabel summaryLabel = new JLabel("", SwingConstants.CENTER);
     private final JLabel resultLabel = new JLabel("", SwingConstants.CENTER);
     private final FlatButton closeButton = new FlatButton("기권하고 나가기", FlatButton.Style.GHOST);
     private final FlatButton rematchButton = new FlatButton("재대결", FlatButton.Style.PRIMARY);
@@ -71,9 +72,6 @@ public abstract class GameWindow extends JDialog {
         JLabel title = new JLabel(session.type().displayName());
         title.setFont(Theme.bold(20));
         title.setForeground(Theme.TEXT);
-        JLabel players = new JLabel(String.join("  vs  ", session.players()));
-        players.setFont(Theme.font(13));
-        players.setForeground(Theme.TEXT_SUBTLE);
         if (session.spectator()) {
             title.setText(session.type().displayName() + "  ·  관전 중");
         }
@@ -82,16 +80,18 @@ public abstract class GameWindow extends JDialog {
         JPanel header = new JPanel(new BorderLayout(0, 2));
         header.setOpaque(false);
         header.add(title, BorderLayout.NORTH);
-        header.add(players, BorderLayout.CENTER);
+        header.add(playerNames(session.players()), BorderLayout.CENTER);
         header.add(spectatorLabel, BorderLayout.SOUTH);
 
         content.setOpaque(false);
 
         statusLabel.setFont(Theme.bold(14));
         statusLabel.setForeground(Theme.PRIMARY_DARK);
-        resultLabel.setFont(Theme.bold(15));
+        resultLabel.setFont(Theme.pixel(24));
+        summaryLabel.setFont(Theme.font(13));
         resultBanner.setBorder(Theme.padding(10, 12));
-        resultBanner.add(resultLabel);
+        resultBanner.add(resultLabel, BorderLayout.NORTH);
+        resultBanner.add(summaryLabel, BorderLayout.CENTER);
         resultBanner.setVisible(false);
         rematchButton.setVisible(false);
         rematchButton.addActionListener(e -> requestRematch());
@@ -135,6 +135,55 @@ public abstract class GameWindow extends JDialog {
         setContentPane(outer);
         setSize(width + GameChatPanel.WIDTH + 32, height);
         setLocationRelativeTo(owner);
+    }
+
+    /** 참가자 명단: 2명이면 "A vs B" 한 줄, 3명 이상이면 두 줄의 길이가 비슷하도록 나눈다 */
+    private static JPanel playerNames(java.util.List<String> names) {
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        if (names.size() <= 2) {
+            lines.add(String.join("  vs  ", names));
+        } else {
+            java.awt.FontMetrics fm = new JLabel().getFontMetrics(Theme.font(13));
+            int best = Integer.MAX_VALUE;
+            for (int i = 1; i < names.size(); i++) {
+                String first = String.join("  ·  ", names.subList(0, i));
+                String second = String.join("  ·  ", names.subList(i, names.size()));
+                int width = Math.max(fm.stringWidth(first), fm.stringWidth(second));
+                if (width < best) {
+                    best = width;
+                    lines = java.util.List.of(first, second);
+                }
+            }
+        }
+        JPanel panel = new JPanel(new java.awt.GridLayout(0, 1, 0, 1));
+        panel.setOpaque(false);
+        for (String line : lines) {
+            JLabel label = new JLabel(line);
+            label.setFont(Theme.font(13));
+            label.setForeground(Theme.TEXT_SUBTLE);
+            label.setToolTipText(String.join(", ", names)); // 닉네임이 길어 잘려도 전체를 볼 수 있게
+            panel.add(label);
+        }
+        return panel;
+    }
+
+    /** 결과 배너가 생기면서 게임 화면이 눌리지 않도록, 모자란 만큼 창을 늘린다 */
+    private void growToFit() {
+        validate();
+        // HTML 문구는 실제 폭에서 몇 줄이 되는지 계산해야 높이를 알 수 있다
+        Object html = summaryLabel.getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey);
+        if (html instanceof javax.swing.text.View view && summaryLabel.getWidth() > 0) {
+            view.setSize(summaryLabel.getWidth(), 0);
+            int height = (int) Math.ceil(view.getPreferredSpan(javax.swing.text.View.Y_AXIS));
+            summaryLabel.setPreferredSize(new java.awt.Dimension(summaryLabel.getWidth(), height));
+            summaryLabel.revalidate();
+            validate();
+        }
+        int missing = content.getPreferredSize().height - content.getHeight();
+        if (missing > 0) {
+            setSize(getWidth(), getHeight() + missing);
+            validate();
+        }
     }
 
     /** 관전 중인지 (그러면 게임 입력을 보내지 않는다) */
@@ -212,15 +261,18 @@ public abstract class GameWindow extends JDialog {
         }
         resultBanner.setBackground(bg);
         resultLabel.setForeground(fg);
-        resultLabel.setText("<html><center>" + head + "<br><span style='font-weight:normal;font-size:11px'>"
-                + escape(end.get("summary")) + "</span></center></html>");
+        resultLabel.setText(head);
+        summaryLabel.setForeground(fg);
+        summaryLabel.setText("<html><center>" + escape(end.get("summary")) + "</center></html>");
         resultBanner.setVisible(true);
+        // 재대결 안내가 표시될 때 게임 버튼이 밀리지 않도록 한 줄을 유지한다.
         setStatus(" ");
         rematchButton.setVisible(!session.spectator());
         statsButton.setVisible(true);
         closeButton.setText("닫기");
         closeButton.setStyle(FlatButton.Style.PRIMARY);
         onGameEnded();
+        growToFit();
         revalidate();
         repaint();
     }
@@ -243,7 +295,7 @@ public abstract class GameWindow extends JDialog {
             for (String opponent : session.opponents()) {
                 session.send(Message.of(MessageType.GAME_INVITE)
                         .put("target", opponent).put("game", session.type().name()));
-                setStatus(opponent + " 님에게 재대결을 신청했습니다...");
+                setStatus(opponent + " 님에게 재대결을 신청했어요");
             }
         } else {
             // 다인용: 같은 게임의 대기실을 다시 연다

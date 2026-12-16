@@ -93,14 +93,14 @@ public class FriendPanel extends JPanel {
 
         // ---- 목록
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
-        content.setBackground(Theme.SURFACE_LOW);
+        content.setBackground(Theme.BACKGROUND);
         JPanel holder = new JPanel(new BorderLayout()); // 항목이 적을 때 위쪽에 붙도록
-        holder.setBackground(Theme.SURFACE_LOW);
+        holder.setBackground(Theme.BACKGROUND);
         holder.add(content, BorderLayout.NORTH);
         JScrollPane scroll = new JScrollPane(holder);
         scroll.setBorder(null);
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        scroll.getViewport().setBackground(Theme.SURFACE_LOW);
+        scroll.getViewport().setBackground(Theme.BACKGROUND);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
 
         add(north, BorderLayout.NORTH);

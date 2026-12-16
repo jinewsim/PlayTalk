@@ -28,7 +28,7 @@ public class FlatButton extends JButton {
     public FlatButton(String text, Style style) {
         super(text);
         this.style = style;
-        setFont(Theme.bold(13));
+        setFont(Theme.semibold(13));
         setFocusPainted(false);
         setContentAreaFilled(false);
         setBorderPainted(false);
@@ -76,10 +76,10 @@ public class FlatButton extends JButton {
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         Color bg = switch (style) {
-            case PRIMARY -> hover ? Theme.PRIMARY_DARK : Theme.PRIMARY;
-            case DANGER -> hover ? Theme.ERROR.darker() : Theme.ERROR;
+            case PRIMARY -> hover ? Theme.PRIMARY.darker() : Theme.PRIMARY;
+            case DANGER -> hover ? new Color(0x962238) : new Color(0xBA2944);
             case SECONDARY -> hover ? Theme.SURFACE_HIGH : Theme.SURFACE_MID;
-            case DARK -> hover ? new Color(0x34465E) : new Color(0x2B3C53);
+            case DARK -> hover ? Theme.SURFACE_HIGH : Theme.SURFACE_LOW;
             case GHOST -> hover ? Theme.SURFACE_MID : null;
             case SOFT -> Theme.SURFACE_LOW;
         };

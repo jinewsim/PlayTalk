@@ -326,7 +326,7 @@ public class RoomManager {
         afterJoin(user, room, false);
     }
 
-    /** @param restored 서버가 다시 켜진 뒤 다시 로그인해 원래 방으로 돌아온 경우 */
+    /** @param restored 클라이언트나 서버가 꺼졌다가 다시 로그인해 원래 방으로 돌아온 경우 */
     private void afterJoin(ClientHandler user, ChatRoom room, boolean restored) {
         long upToNow = server.chatHistory().lastSeq(room.getId()); // 이 번호까지가 "들어오기 전 대화"
         user.send(Message.of(MessageType.ROOM_JOINED)
@@ -347,7 +347,7 @@ public class RoomManager {
     }
 
     /**
-     * 로그인 직후 호출: 서버가 꺼지기 전에 참여하고 있던 방들에 자동으로 다시 들어간다.
+     * 로그인 직후 호출: 클라이언트나 서버가 꺼지기 전에 참여하고 있던 방들에 자동으로 다시 들어간다.
      * @return 다시 들어간 방 수
      */
     public int restoreRooms(ClientHandler user) {
@@ -366,7 +366,30 @@ public class RoomManager {
         return back.size();
     }
 
-    /** 참여 중인 모든 방에서 나간다 (연결 끊김, ROOM_LEAVE에 roomId가 없을 때) */
+    /**
+     * 클라이언트가 꺼졌을 때(창 닫기, 로그아웃, 연결 끊김): 방에서 빼지 않고 "오프라인" 참여자로 남긴다.
+     * 그래서 혼자 있던 방도 사라지지 않고, 방장도 그대로다. 다시 로그인하면 {@link #restoreRooms}로 돌아온다.
+     */
+    public void goOffline(ClientHandler user) {
+        if (shuttingDown) return;
+        List<ChatRoom> left = new ArrayList<>();
+        synchronized (this) {
+            for (ChatRoom r : user.getRooms()) {
+                r.remove(user);
+                r.addAway(user.nickname());
+                user.removeRoom(r);
+                left.add(r);
+            }
+            if (!left.isEmpty()) saveRooms();
+        }
+        for (ChatRoom r : left) {
+            r.broadcast(Message.of(MessageType.SYSTEM).put("roomId", r.getId()).put("text", user.nickname() + " 님의 접속이 끊겼습니다."));
+            broadcastMembers(r);
+            for (BiConsumer<ClientHandler, ChatRoom> l : leaveListeners) l.accept(user, r);
+        }
+    }
+
+    /** 참여 중인 모든 방에서 나간다 (회원 탈퇴, ROOM_LEAVE에 roomId가 없을 때) */
     public void leaveAll(ClientHandler user) {
         if (shuttingDown) return;
         for (ChatRoom r : user.getRooms()) leave(user, r);

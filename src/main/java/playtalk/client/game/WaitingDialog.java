@@ -70,7 +70,8 @@ public class WaitingDialog extends JDialog {
         root.add(text, BorderLayout.CENTER);
         root.add(south, BorderLayout.SOUTH);
         setContentPane(root);
-        setSize(360, 190);
+        pack();
+        setMinimumSize(new Dimension(Math.max(360, getWidth()), getHeight()));
         setLocationRelativeTo(owner);
     }
 

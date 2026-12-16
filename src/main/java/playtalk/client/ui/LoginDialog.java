@@ -51,6 +51,7 @@ public class LoginDialog extends JDialog {
 
     public LoginDialog(BiConsumer<ServerConnection, String> onSuccess) {
         super((java.awt.Frame) null, "PlayTalk 접속", true);
+        setIconImages(PlayTalkIcon.WINDOW_ICONS);
         this.onSuccess = onSuccess;
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 
@@ -61,13 +62,6 @@ public class LoginDialog extends JDialog {
         RoundedPanel card = new RoundedPanel(null, Theme.SURFACE, 16).border(Theme.BORDER_SOFT);
         card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
         card.setBorder(Theme.padding(28, 32));
-
-        JLabel logo = new JLabel("PlayTalk", SwingConstants.CENTER);
-        logo.setFont(Theme.bold(28));
-        logo.setForeground(Theme.PRIMARY);
-        JLabel subtitle = new JLabel("실시간 채팅 & 미니게임 메신저", SwingConstants.CENTER);
-        subtitle.setFont(Theme.font(13));
-        subtitle.setForeground(Theme.TEXT_SUBTLE);
 
         styleField(hostField);
         styleField(nicknameField);
@@ -100,9 +94,7 @@ public class LoginDialog extends JDialog {
         loginButton.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
         loginButton.addActionListener(e -> attemptLogin());
 
-        card.add(center(logo));
-        card.add(Box.createVerticalStrut(4));
-        card.add(center(subtitle));
+        card.add(center(buildHeading()));
         card.add(Box.createVerticalStrut(24));
         card.add(labeled("서버 주소 (호스트:포트)", hostField));
         card.add(Box.createVerticalStrut(14));
@@ -262,6 +254,17 @@ public class LoginDialog extends JDialog {
         p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 70));
         p.setAlignmentX(Component.LEFT_ALIGNMENT);
         return p;
+    }
+
+    static JPanel buildHeading() {
+        JLabel logo = PlayTalkLogo.label(40);
+        JPanel heading = new JPanel(new BorderLayout());
+        heading.setOpaque(false);
+        ThemeButton theme = new ThemeButton();
+        heading.add(Box.createHorizontalStrut(theme.getPreferredSize().width), BorderLayout.WEST);
+        heading.add(logo, BorderLayout.CENTER);
+        heading.add(theme, BorderLayout.EAST);
+        return heading;
     }
 
     private static JComponent center(JComponent c) {

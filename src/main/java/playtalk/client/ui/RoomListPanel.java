@@ -34,7 +34,11 @@ public class RoomListPanel extends JPanel {
     }
 
     private final DefaultListModel<RoomItem> model = new DefaultListModel<>();
-    private final JList<RoomItem> list = new JList<>(model);
+    private final JList<RoomItem> list = new JList<>(model) {
+        @Override public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+    };
     private final JLabel countLabel = new JLabel();
     private final JLabel statsLabel = new JLabel("전적 불러오는 중...");
     private int currentRoomId = -1;
@@ -50,7 +54,7 @@ public class RoomListPanel extends JPanel {
     public RoomListPanel(String nickname, IntConsumer onJoin, Runnable onCreate, Runnable onStats) {
         super(new BorderLayout());
         this.me = nickname;
-        setBackground(Theme.SURFACE_LOW);
+        setBackground(Theme.BACKGROUND);
         setPreferredSize(new Dimension(250, 0));
         setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 0, 1, Theme.BORDER_SOFT), Theme.padding(14, 12)));
@@ -97,7 +101,7 @@ public class RoomListPanel extends JPanel {
 
         list.setCellRenderer(new RoomRenderer());
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        list.setBackground(Theme.SURFACE_LOW);
+        list.setBackground(Theme.BACKGROUND);
         list.setFixedCellHeight(40);
         list.addMouseMotionListener(new MouseAdapter() {
             @Override
@@ -144,8 +148,9 @@ public class RoomListPanel extends JPanel {
             }
         });
         JScrollPane scroll = new JScrollPane(list);
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(null);
-        scroll.getViewport().setBackground(Theme.SURFACE_LOW);
+        scroll.getViewport().setBackground(Theme.BACKGROUND);
 
         JPanel top = new JPanel(new BorderLayout());
         top.setOpaque(false);
@@ -228,24 +233,13 @@ public class RoomListPanel extends JPanel {
             cell.setBorder(Theme.padding(6, 10));
             name.setFont(Theme.font(13));
             count.setFont(Theme.bold(11));
-            // [방 이름 ........ (배지) 인원] 을 세로 가운데에 맞춰 한 줄에 놓는다
-            cell.setLayout(new java.awt.GridBagLayout());
-            java.awt.GridBagConstraints gc = new java.awt.GridBagConstraints();
-            gc.gridx = 0;
-            gc.weightx = 1;
-            gc.fill = java.awt.GridBagConstraints.HORIZONTAL;
-            gc.anchor = java.awt.GridBagConstraints.LINE_START;
-            cell.add(name, gc);
-            gc = new java.awt.GridBagConstraints();
-            gc.gridx = 1;
-            gc.insets = new java.awt.Insets(0, 6, 0, 0);
-            gc.anchor = java.awt.GridBagConstraints.CENTER;
-            cell.add(badge, gc);
-            gc = new java.awt.GridBagConstraints();
-            gc.gridx = 2;
-            gc.insets = new java.awt.Insets(0, 6, 0, 0);
-            gc.anchor = java.awt.GridBagConstraints.LINE_END;
-            cell.add(count, gc);
+            // 배지와 인원은 필요한 폭을 먼저 확보하고, 제목만 남은 폭에 맞춰 줄인다.
+            JPanel numbers = new JPanel(new BorderLayout(6, 0));
+            numbers.setOpaque(false);
+            numbers.add(badge, BorderLayout.WEST);
+            numbers.add(count, BorderLayout.EAST);
+            cell.add(name, BorderLayout.CENTER);
+            cell.add(numbers, BorderLayout.EAST);
         }
 
         @Override
@@ -270,10 +264,10 @@ public class RoomListPanel extends JPanel {
                 count.setForeground(current ? Theme.PRIMARY_DARK : Theme.TEXT_SUBTLE);
             }
             // 마우스를 올린 줄은 색이 바뀐다 (지금 보는 방은 평소에도 진하므로 한 단계 더 진하게)
-            java.awt.Color bg = current ? Theme.SURFACE_HIGH : Theme.SURFACE_LOW;
-            if (index == hoverIndex) bg = current ? new java.awt.Color(0xCADBFF) : Theme.SURFACE_HIGH;
+            java.awt.Color bg = current ? Theme.SURFACE_HIGH : Theme.BACKGROUND;
+            if (index == hoverIndex) bg = current ? Theme.ROOM_HOVER : Theme.SURFACE_HIGH;
             cell.setBackground(bg);
-            cell.setToolTipText((room.secret() ? "비밀방 · " : "") + "방장: " + room.owner());
+            cell.setToolTipText(room.title() + " · " + (room.secret() ? "비밀방 · " : "") + "방장: " + room.owner());
             return cell;
         }
     }
@@ -313,7 +307,7 @@ public class RoomListPanel extends JPanel {
             g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             g2.setColor(RED);
-            g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+            g2.fillRoundRect(0, (getHeight() - HEIGHT) / 2, getWidth(), HEIGHT, HEIGHT, HEIGHT);
             g2.setColor(java.awt.Color.WHITE);
             g2.setFont(getFont());
             java.awt.FontMetrics fm = g2.getFontMetrics();

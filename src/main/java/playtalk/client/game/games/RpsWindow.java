@@ -35,7 +35,7 @@ public class RpsWindow extends GameWindow {
     private boolean chosen;
 
     public RpsWindow(JFrame owner, GameSessionInfo session) {
-        super(owner, session, 440, 420);
+        super(owner, session, 440, 480);
         JPanel row = new JPanel(new GridLayout(1, 3, 10, 0));
         row.setOpaque(false);
         for (int i = 0; i < 3; i++) {
@@ -61,6 +61,7 @@ public class RpsWindow extends GameWindow {
         center.add(row, BorderLayout.CENTER);
         center.add(info, BorderLayout.SOUTH);
         content.add(center);
+        setMinimumSize(getSize());
     }
 
     @Override
@@ -117,6 +118,12 @@ public class RpsWindow extends GameWindow {
     @Override
     protected void onGameEnded() {
         if (countdown != null) countdown.stop();
+        // 결과 설명이 여러 줄이어도 선택 버튼의 그림과 이름이 들어갈 높이를 확보한다.
+        validate();
+        int missing = buttons[0].getPreferredSize().height - buttons[0].getHeight();
+        if (missing > 0) {
+            setMinimumSize(new Dimension(getMinimumSize().width, getHeight() + missing));
+        }
         if (!chosen) {
             for (FlatButton b : buttons) b.setStyle(FlatButton.Style.SOFT);
         }

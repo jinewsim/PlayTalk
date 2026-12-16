@@ -144,7 +144,7 @@ public class RankingDialog extends JDialog {
         row.setPreferredSize(new Dimension(0, 48));
 
         JLabel rankLabel = new JLabel(String.valueOf(rank), SwingConstants.CENTER);
-        rankLabel.setFont(Theme.bold(16));
+        rankLabel.setFont(Theme.pixel(16));
         rankLabel.setForeground(rankColor(rank));
         rankLabel.setPreferredSize(new Dimension(30, 0));
 
@@ -161,7 +161,7 @@ public class RankingDialog extends JDialog {
 
         String big = Math.round(e.rate() * 100) + "%";
         JLabel score = new JLabel(big, SwingConstants.RIGHT);
-        score.setFont(Theme.bold(16));
+        score.setFont(Theme.pixel(16));
         score.setForeground(Theme.PRIMARY_DARK);
 
         row.add(rankLabel, BorderLayout.WEST);
