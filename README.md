@@ -3,7 +3,7 @@
 > 실시간 다인용 채팅과 미니게임을 함께 즐기는 Java 소켓 메신저
 > 네트워크 프로그래밍[B] 텀프로젝트 · 팀원: 심유진, 신지현
 
-![메인 화면](docs/images/main.png)
+![홈 화면](docs/images/main.png)
 
 | 개발 언어 | GUI | 통신 | 동시 처리 | 데이터 저장 |
 |---|---|---|---|---|
@@ -99,13 +99,17 @@ java -cp out/classes:out/test playtalk.ServerSmokeTest      # Windows는 ':' 대
 <details>
 <summary>화면 더 보기</summary>
 
-| 로그인 | 게임 초대 | 틱택토 |
-|---|---|---|
-| ![](docs/images/login.png) | ![](docs/images/invite.png) | ![](docs/images/tictactoe.png) |
+| 로그인 | 채팅방 |
+|---|---|
+| ![](docs/images/login.png) | ![](docs/images/chat.png) |
 
-| 가위바위보 | 다인용 대기실 | 시간 맞추기 결과 | 전적 |
-|---|---|---|---|
-| ![](docs/images/rps.png) | ![](docs/images/lobby.png) | ![](docs/images/timing.png) | ![](docs/images/stats.png) |
+| 대결 신청 | 다인용 게임 대기실 |
+|---|---|
+| ![](docs/images/invite.png) | ![](docs/images/lobby.png) |
+
+| 틱택토 | 가위바위보 | 시간 맞추기 |
+|---|---|---|
+| ![](docs/images/tictactoe.png) | ![](docs/images/rps.png) | ![](docs/images/timing.png) |
 
 </details>
 

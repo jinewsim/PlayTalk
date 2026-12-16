@@ -60,7 +60,9 @@ public class BombWindow extends GameWindow {
         grid.setOpaque(false);
         for (String p : session.players()) {
             FlatButton b = new FlatButton(p.equals(session.myNickname()) ? p + " (나)" : p).radius(12);
-            b.setFont(Theme.bold(15));
+            b.setBorder(Theme.padding(6, 6));
+            b.setFont(Theme.bold(13));
+            b.setToolTipText(b.getText());
             b.setPreferredSize(new Dimension(0, 52));
             b.setEnabled(false);
             b.addActionListener(e -> pass(p));
@@ -109,6 +111,7 @@ public class BombWindow extends GameWindow {
                 FlatButton b = buttons.get(state.get("nickname"));
                 if (b != null) {
                     b.setText(state.get("nickname") + " (나감)");
+                    b.setToolTipText(b.getText());
                     b.setEnabled(false);
                 }
             }
