@@ -4,6 +4,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.geom.Path2D;
 
+/** 홈 화면 맨 위의 인사말과 전적. 창이 좁으면 글씨와 겹치지 않게 게임패드 그림을 뺀다. */
 final class WelcomeBanner extends JPanel {
     WelcomeBanner(String nickname, JLabel stats) {
         setOpaque(false);

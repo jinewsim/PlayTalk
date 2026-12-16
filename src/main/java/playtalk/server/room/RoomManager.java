@@ -130,7 +130,7 @@ public class RoomManager {
         }
         Log.info("방 생성 #%d '%s' (%s, 최대 %d명, 방장 %s)", room.getId(), title,
                 secret ? "비밀방" : "공개방", max, user.nickname());
-        afterJoin(user, room);
+        afterJoin(user, room); // GameManager를 호출하므로 잠금 밖에서
     }
 
     private void handleJoin(ClientHandler user, Message msg) {
@@ -338,8 +338,8 @@ public class RoomManager {
                 .put("history", server.chatHistory().recent(room.getId(), upToNow, HISTORY_LIMIT).size())
                 .put("historyUpTo", upToNow)
                 .put("restored", restored));
-        server.games().sendLobbyState(user, room);
-        user.send(room.readMessage()); // 지금까지의 읽음 상태 // 이미 열려 있는 대기실이 있으면 알려 준다
+        server.games().sendLobbyState(user, room); // 이미 열려 있는 대기실이 있으면 알려 준다
+        user.send(room.readMessage()); // 지금까지의 읽음 상태
         room.broadcast(Message.of(MessageType.SYSTEM).put("roomId", room.getId()).put("text",
                 user.nickname() + (restored ? " 님이 다시 접속했습니다." : " 님이 입장했습니다.")));
         broadcastMembers(room);
@@ -466,6 +466,7 @@ public class RoomManager {
 
     // ------------------------------------------------------------------ broadcast
 
+    /** 참여자가 바뀌거나 게임이 시작·종료될 때 호출. 접속이 끊긴 사람도 자리가 남아 있으므로 목록에 넣는다 */
     public void broadcastMembers(ChatRoom room) {
         if (room == null) return;
         List<String[]> rows = new ArrayList<>();

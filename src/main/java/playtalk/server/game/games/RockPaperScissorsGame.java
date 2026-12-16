@@ -94,6 +94,7 @@ public class RockPaperScissorsGame extends GameSession {
         }
     }
 
+    /** 제한 시간 안에 고르지 않으면 패배, 둘 다 고르지 않았으면 무승부 */
     private void resolve() {
         if (isFinished()) return;
         Participant a = players.get(0);

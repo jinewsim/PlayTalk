@@ -25,8 +25,7 @@ public class ClientHandler implements Runnable, Participant {
     private final BufferedWriter out;
 
     private volatile String nickname;
-    /** 현재 들어가 있는 채팅방 (없으면 null). RoomManager만 변경한다. */
-    /** 참여 중인 채팅방들 (여러 방에 동시에 참여할 수 있다) */
+    /** 참여 중인 채팅방들 (여러 방에 동시에 참여할 수 있다). RoomManager만 변경한다. */
     private final java.util.Set<ChatRoom> rooms = new java.util.LinkedHashSet<>();
     /** 진행 중인 게임 세션 id (없으면 null). GameManager만 변경한다. */
     private volatile String gameSessionId;
