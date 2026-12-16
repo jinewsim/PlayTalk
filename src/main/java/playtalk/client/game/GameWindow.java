@@ -180,6 +180,7 @@ public abstract class GameWindow extends JDialog {
     public final void onEnd(Message end) {
         ended = true;
         chat.gameEnded(session.spectator());
+        if (!session.spectator() && !end.getBoolean("chatOpen")) chat.disableInput("대화할 상대가 모두 나갔어요");
         String myOutcome = session.spectator() ? "" : Protocol.OUTCOME_DRAW;
         for (String[] r : end.getTable("results")) {
             if (r[0].equals(session.myNickname())) myOutcome = r[1];
