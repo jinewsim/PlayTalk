@@ -83,6 +83,7 @@ public class MainFrame extends JFrame {
 
     public MainFrame(ServerConnection connection, String nickname) {
         super("PlayTalk - " + nickname);
+        setIconImages(PlayTalkIcon.WINDOW_ICONS);
         this.connection = connection;
         this.nickname = nickname;
 
@@ -157,9 +158,7 @@ public class MainFrame extends JFrame {
         JPanel bar = new JPanel(new BorderLayout());
         bar.setBackground(Theme.TITLE_BAR);
         bar.setBorder(Theme.padding(8, 16));
-        JLabel logo = new JLabel("PlayTalk");
-        logo.setFont(Theme.bold(16));
-        logo.setForeground(Theme.TITLE_TEXT);
+        JLabel logo = PlayTalkLogo.label(24);
         // 왼쪽 채팅방 목록 접기/펴기
         FlatButton menu = new FlatButton("", FlatButton.Style.DARK);
         menu.setIcon(new MenuIcon(18));
@@ -196,6 +195,9 @@ public class MainFrame extends JFrame {
         });
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         right.setOpaque(false);
+        ThemeButton themeButton = new ThemeButton();
+        themeButton.addActionListener(e -> javax.swing.SwingUtilities.invokeLater(home::refreshRooms));
+        right.add(themeButton);
         right.add(ranking);
         right.add(stats);
         right.add(account);

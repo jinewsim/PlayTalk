@@ -39,9 +39,9 @@ public final class Dialogs {
 
     /** 창 종류: 아이콘 모양과 확인 버튼 색이 달라진다 */
     public enum Kind {
-        INFO('i', Theme.PRIMARY, Theme.PRIMARY_SOFT),
-        QUESTION('?', Theme.PRIMARY, Theme.PRIMARY_SOFT),
-        WARNING('!', Theme.WARNING, new Color(0xFEF3C7)),
+        INFO('i', Theme.PRIMARY_DARK, Theme.PRIMARY_SOFT),
+        QUESTION('?', Theme.PRIMARY_DARK, Theme.PRIMARY_SOFT),
+        WARNING('!', Theme.WARNING, Theme.WARNING_SOFT),
         /** 되돌릴 수 없는 동작 (삭제, 탈퇴 등): 빨간 확인 버튼 */
         DANGER('!', Theme.ERROR, Theme.ERROR_SOFT);
 

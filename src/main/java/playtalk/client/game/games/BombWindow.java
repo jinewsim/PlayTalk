@@ -47,7 +47,7 @@ public class BombWindow extends GameWindow {
     private boolean over;
 
     public BombWindow(JFrame owner, GameSessionInfo session) {
-        super(owner, session, 440, 560);
+        super(owner, session, 440, 600);
         holderLabel.setFont(Theme.bold(18));
         holderLabel.setForeground(Theme.TEXT);
 

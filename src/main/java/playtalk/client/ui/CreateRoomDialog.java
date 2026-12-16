@@ -177,7 +177,7 @@ public class CreateRoomDialog extends JDialog {
     private static JLabel label(String text) {
         JLabel l = new JLabel(text);
         l.setFont(Theme.bold(12));
-        l.setForeground(new Color(0x434655));
+        l.setForeground(Theme.TEXT_MUTED);
         return l;
     }
 }

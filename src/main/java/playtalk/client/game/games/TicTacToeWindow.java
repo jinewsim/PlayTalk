@@ -21,7 +21,7 @@ public class TicTacToeWindow extends GameWindow {
     private String myMark = "";
 
     public TicTacToeWindow(JFrame owner, GameSessionInfo session) {
-        super(owner, session, 380, 520);
+        super(owner, session, 380, 600);
         JPanel grid = new JPanel(new GridLayout(3, 3, 8, 8));
         grid.setOpaque(false);
         for (int i = 0; i < 9; i++) {

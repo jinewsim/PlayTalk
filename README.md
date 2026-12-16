@@ -86,6 +86,7 @@ java -cp out/classes:out/test playtalk.ServerSmokeTest      # Windows는 ':' 대
   - 접속자 목록에서 우클릭으로 친구 요청, 친구 옆 **삭제** 버튼(또는 우클릭)으로 삭제 (확인 창)
   - 서버를 다시 켜도 유지(`data/friends.csv`)
 - [x] 홈 화면: 채팅방에 들어가기 전 가운데 영역에 내 전적, 온라인 친구(바로 대결), 열려 있는 채팅방(바로 입장, 참여 중인 방은 가득 차도 **열기**, 새 방 만들기), 랭킹 TOP 3 표시
+- [x] 다크 / 라이트 모드: 로그인 화면과 상단의 해·달 버튼으로 전환. 선택한 모드는 다음에 켤 때도 유지(`사용자 폴더/.playtalk/theme`)
 - [x] 1:1 상대 전적 조회: 특정 상대와 진행한 1:1 게임의 승/패/무 기록을 별도로 조회
 - [x] 채팅방별 게임 대기실 관리: 대기실을 채팅방과 연결해 해당 채팅방의 대기실 정보만 표시
 - [x] 게임 중 채팅: 게임 창 오른쪽의 채팅으로 **게임 참가자끼리만** 대화 (채팅방 채팅과 따로). 게임이 끝나도 창이 열려 있는 동안 계속 대화할 수 있고, 상대가 모두 나가면 입력이 막힌다
@@ -148,6 +149,7 @@ src/main/java/playtalk/
 
 src/main/resources/
 ├── emoticons/               이모티콘 이미지
+├── fonts/                   Pretendard, Galmuri11 글꼴과 라이선스
 ├── games/                   게임 선택 카드 그림
 └── hands/                   가위바위보 손 그림 (rock, paper, scissors)
 ```
@@ -197,7 +199,10 @@ src/main/resources/
 
 ## 디자인 변경 시
 
-색과 글꼴은 `client/ui/Theme.java`에 모여 있습니다(Stitch 프로토타입 기준). Figma나 Stitch 디자인이 바뀌면 이 파일부터 수정하세요.
+색과 글꼴은 `client/ui/Theme.java`에 모여 있습니다. 디자인이 바뀌면 이 파일부터 수정하세요.
+
+- 색은 `pair(라이트, 다크)`로 두 모드의 값을 함께 정합니다. 화면 코드에 `new Color(...)`를 직접 쓰면 다른 모드에서 글씨가 안 보일 수 있으니 `Theme`의 색을 씁니다.
+- 글꼴은 `src/main/resources/fonts/`의 Pretendard(본문)와 Galmuri11(게임 결과·숫자)입니다. 둘 다 SIL Open Font License이며 라이선스 파일을 함께 넣었습니다.
 
 - 알림·확인 창은 `JOptionPane` 대신 **`Dialogs`**를 씁니다. 기본 창은 앱 디자인과 맞지 않아서 둥근 아이콘·버튼으로 된 창을 따로 만들었습니다.
   ```java

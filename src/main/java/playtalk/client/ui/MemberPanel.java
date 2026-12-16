@@ -77,7 +77,7 @@ public class MemberPanel extends JPanel {
         super(new GridLayout(2, 1, 0, 12));
         this.myNickname = myNickname;
         this.friends = friends;
-        setBackground(Theme.SURFACE_LOW);
+        setBackground(Theme.BACKGROUND);
         setPreferredSize(new Dimension(230, 0));
         setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 1, 0, 0, Theme.BORDER_SOFT), Theme.padding(14, 12)));
@@ -85,7 +85,7 @@ public class MemberPanel extends JPanel {
         // ---- 방 참여자
         memberList.setCellRenderer(new MemberRenderer());
         memberList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        memberList.setBackground(Theme.SURFACE_LOW);
+        memberList.setBackground(Theme.BACKGROUND);
         memberList.setFixedCellHeight(48);
         memberList.addListSelectionListener(e -> updateChallengeButton());
         challenge.setEnabled(false);
@@ -176,7 +176,7 @@ public class MemberPanel extends JPanel {
 
         // ---- 전체 접속자
         JList<String> onlineList = new JList<>(online);
-        onlineList.setBackground(Theme.SURFACE_LOW);
+        onlineList.setBackground(Theme.BACKGROUND);
         onlineList.setFixedCellHeight(32);
         onlineList.setCellRenderer((list, nick, index, sel, focus) -> {
             JLabel l = new JLabel(nick + (nick.equals(myNickname) ? " (나)" : ""), new Avatar(nick, 22, Theme.SUCCESS), JLabel.LEFT);
@@ -372,7 +372,7 @@ public class MemberPanel extends JPanel {
     private static JScrollPane scroll(JList<?> list) {
         JScrollPane s = new JScrollPane(list);
         s.setBorder(null);
-        s.getViewport().setBackground(Theme.SURFACE_LOW);
+        s.getViewport().setBackground(Theme.BACKGROUND);
         return s;
     }
 
@@ -427,7 +427,7 @@ public class MemberPanel extends JPanel {
             status.setText(m.offline() ? "오프라인" : m.inGame() ? "게임 중" : "대기 중");
             status.setForeground(m.offline() ? Theme.TEXT_SUBTLE : m.inGame() ? Theme.WARNING : Theme.SUCCESS);
             reserved.setPreferredSize(new Dimension(reservedWidth(m), 1));
-            cell.setBackground(selected ? Theme.SURFACE_HIGH : Theme.SURFACE_LOW);
+            cell.setBackground(selected ? Theme.SURFACE_HIGH : Theme.BACKGROUND);
             cell.setOpaque(true);
             return cell;
         }

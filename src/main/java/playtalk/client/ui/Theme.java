@@ -6,6 +6,9 @@ import javax.swing.border.Border;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.GraphicsEnvironment;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 
@@ -19,31 +22,61 @@ public final class Theme {
     }
 
     // ---------------------------------------------------------------- colors
-    public static final Color PRIMARY = new Color(0x2563EB);
-    public static final Color PRIMARY_DARK = new Color(0x004AC6);
-    public static final Color PRIMARY_SOFT = new Color(0xDBE1FF);
+    private static boolean dark = true;
 
-    public static final Color TITLE_BAR = new Color(0x213145);
-    public static final Color TITLE_TEXT = new Color(0xEAF1FF);
-    public static final Color TITLE_MUTED = new Color(0x9AA6BC);
+    private static Path settings() {
+        return Path.of(System.getProperty("user.home"), ".playtalk", "theme");
+    }
 
-    public static final Color BACKGROUND = new Color(0xF8F9FF);
-    public static final Color SURFACE = Color.WHITE;
-    public static final Color SURFACE_LOW = new Color(0xEFF4FF);
-    public static final Color SURFACE_MID = new Color(0xE5EEFF);
-    public static final Color SURFACE_HIGH = new Color(0xDCE9FF);
+    // Swing 컴포넌트와 채팅 문서에 이미 전달한 색도 다시 그릴 때 현재 테마를 따른다.
+    private static Color pair(int light, int night) {
+        return new Color(light) {
+            @Override public int getRGB() {
+                return 0xff000000 | (dark ? night : light);
+            }
+        };
+    }
 
-    public static final Color TEXT = new Color(0x0B1C30);
-    public static final Color TEXT_MUTED = new Color(0x434655);
-    public static final Color TEXT_SUBTLE = new Color(0x737686);
-    public static final Color BORDER = new Color(0xC3C6D7);
-    public static final Color BORDER_SOFT = new Color(0xDDE3F0);
+    public static boolean isDark() { return dark; }
 
-    public static final Color SUCCESS = new Color(0x007D55);
-    public static final Color SUCCESS_SOFT = new Color(0x6FFBBE);
-    public static final Color WARNING = new Color(0xD97706);
-    public static final Color ERROR = new Color(0xBA1A1A);
-    public static final Color ERROR_SOFT = new Color(0xFFDAD6);
+    static void toggle() {
+        dark = !dark;
+        try {
+            Files.createDirectories(settings().getParent());
+            Files.writeString(settings(), dark ? "dark" : "light");
+        } catch (IOException | SecurityException ignored) {
+            // 설정 저장이 제한된 환경에서도 현재 세션에는 적용한다.
+        }
+        for (java.awt.Window w : java.awt.Window.getWindows()) {
+            if (w.isDisplayable()) w.repaint();
+        }
+    }
+
+    public static final Color PRIMARY = pair(0x405ADD, 0x6954E5);
+    public static final Color PRIMARY_DARK = pair(0x364FC9, 0xBCB5FF);
+    public static final Color ROOM_HOVER = pair(0xCADBFF, 0x51487A);
+    public static final Color WHISPER = pair(0x8027A6, 0xE5ADFF);
+    public static final Color WHISPER_SOFT = pair(0xF4E3FF, 0x502C60);
+    public static final Color PRIMARY_SOFT = pair(0xE6EBFF, 0x39345B);
+    public static final Color TITLE_BAR = pair(0xECF0FA, 0x14151C);
+    public static final Color TITLE_TEXT = pair(0x202944, 0xF4F4FF);
+    public static final Color TITLE_MUTED = pair(0x596583, 0xB1B4C6);
+    public static final Color BACKGROUND = pair(0xF3F5FB, 0x17181F);
+    public static final Color SURFACE = pair(0xFFFFFF, 0x202129);
+    public static final Color SURFACE_LOW = pair(0xF3F5FB, 0x2A2C37);
+    public static final Color SURFACE_MID = pair(0xE7ECFA, 0x343745);
+    public static final Color SURFACE_HIGH = pair(0xDCE4FF, 0x413C68);
+    public static final Color TEXT = pair(0x1D2542, 0xF5F5FC);
+    public static final Color TEXT_MUTED = pair(0x414D69, 0xD5D6E4);
+    public static final Color TEXT_SUBTLE = pair(0x596583, 0xB1B4C6);
+    public static final Color BORDER = pair(0xB9C2D9, 0x55586C);
+    public static final Color BORDER_SOFT = pair(0xDDE3F0, 0x393B48);
+    public static final Color SUCCESS = pair(0x007755, 0x58DBAA);
+    public static final Color SUCCESS_SOFT = pair(0xD4F9EC, 0x173F37);
+    public static final Color WARNING = pair(0x995400, 0xFFCA75);
+    public static final Color WARNING_SOFT = pair(0xFEF3C7, 0x483524);
+    public static final Color ERROR = pair(0xB22440, 0xFF8E9E);
+    public static final Color ERROR_SOFT = pair(0xFFE3E8, 0x512936);
 
     /** 아바타 배경색 (닉네임별로 고정) */
     private static final Color[] AVATAR_COLORS = {
@@ -58,12 +91,37 @@ public final class Theme {
     private static final String FONT_FAMILY = pickFontFamily(
             "Pretendard", "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "NanumGothic", "Noto Sans CJK KR");
 
+    private static final Font REGULAR = loadFont("Pretendard-Regular", new Font(FONT_FAMILY, Font.PLAIN, 14));
+    private static final Font BOLD = loadFont("Pretendard-Bold", new Font(FONT_FAMILY, Font.BOLD, 14));
+    private static final Font SEMIBOLD = loadFont("Pretendard-SemiBold", BOLD);
+    private static final Font PIXEL = loadFont("Galmuri11-Bold", BOLD);
+
+    private static Font loadFont(String name, Font fallback) {
+        try (var in = Theme.class.getResourceAsStream("/fonts/" + name + ".ttf")) {
+            if (in == null) return fallback;
+            Font font = Font.createFont(Font.TRUETYPE_FONT, in);
+            // StyledDocument와 HTML 레이블도 글꼴 이름으로 찾을 수 있게 한다.
+            GraphicsEnvironment.getLocalGraphicsEnvironment().registerFont(font);
+            return font;
+        } catch (IOException | java.awt.FontFormatException | SecurityException e) {
+            return fallback;
+        }
+    }
+
+    public static Font semibold(int size) {
+        return SEMIBOLD.deriveFont((float) size);
+    }
+
+    public static Font pixel(int size) {
+        return PIXEL.deriveFont((float) size);
+    }
+
     public static Font font(int size) {
-        return new Font(FONT_FAMILY, Font.PLAIN, size);
+        return REGULAR.deriveFont((float) size);
     }
 
     public static Font bold(int size) {
-        return new Font(FONT_FAMILY, Font.BOLD, size);
+        return BOLD.deriveFont((float) size);
     }
 
     private static String pickFontFamily(String... candidates) {
@@ -86,14 +144,33 @@ public final class Theme {
             UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
         } catch (Exception ignored) {
         }
-        Font base = font(13);
+        try {
+            dark = !Files.exists(settings()) || !"light".equals(Files.readString(settings()).trim());
+        } catch (IOException | SecurityException ignored) {
+            dark = true;
+        }
+        Font base = font(14);
         for (String key : new String[]{"Label.font", "Button.font", "TextField.font", "TextArea.font",
                 "TextPane.font", "List.font", "ComboBox.font", "Spinner.font", "OptionPane.messageFont",
                 "OptionPane.buttonFont", "Table.font", "TableHeader.font", "CheckBox.font", "RadioButton.font",
                 "ToolTip.font", "PasswordField.font", "TitledBorder.font", "ProgressBar.font"}) {
             UIManager.put(key, base);
         }
-        UIManager.put("Panel.background", BACKGROUND);
+        for (String type : List.of("Label", "CheckBox", "RadioButton", "Button", "ComboBox",
+                "TextField", "FormattedTextField", "PasswordField", "TextPane", "TextArea",
+                "List", "Table", "TableHeader", "ToolTip", "Viewport", "ScrollPane", "TabbedPane")) {
+            UIManager.put(type + ".background", SURFACE);
+            UIManager.put(type + ".foreground", TEXT);
+            UIManager.put(type + ".caretForeground", TEXT);
+            UIManager.put(type + ".selectionBackground", PRIMARY_SOFT);
+            UIManager.put(type + ".selectionForeground", TEXT);
+        }
+        UIManager.put("OptionPane.messageForeground", TEXT);
+        UIManager.put("TabbedPane.selected", SURFACE_HIGH);
+        UIManager.put("Button.disabledText", TEXT_SUBTLE);
+        UIManager.put("ScrollBarUI", ThemedScrollBarUI.class.getName());
+        UIManager.put("ScrollBar.thumb", BORDER);
+        UIManager.put("ScrollBar.track", BACKGROUND);
         UIManager.put("OptionPane.background", SURFACE);
         UIManager.put("Panel.background", SURFACE);
         UIManager.put("Button.focus", new Color(0, 0, 0, 0));

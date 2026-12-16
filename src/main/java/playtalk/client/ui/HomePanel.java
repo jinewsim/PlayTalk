@@ -58,7 +58,7 @@ public class HomePanel extends JPanel {
     private final JLabel statsLabel = new JLabel(" ");
     private final JLabel noticeLabel = new JLabel(" ");
     private final JPanel friendCards = grid(3);
-    private final JPanel roomCards = grid(2);
+    private final JPanel roomCards = grid(1);
     private final JPanel rankingRows = new JPanel();
     private final JLabel friendTitle = sectionTitle("온라인 친구");
     private final JLabel roomTitle = sectionTitle("열려 있는 채팅방");
@@ -75,20 +75,13 @@ public class HomePanel extends JPanel {
         setBackground(Theme.SURFACE);
 
         Column body = new Column();
-        body.setBorder(Theme.padding(28, 32));
+        body.setBorder(Theme.padding(20, 22));
 
         // ---- 인사 + 전적
-        JLabel hello = new JLabel("안녕하세요, " + me + "님!");
-        hello.setFont(Theme.bold(22));
-        hello.setForeground(Theme.TEXT);
-        statsLabel.setFont(Theme.font(13));
-        statsLabel.setForeground(Theme.TEXT_SUBTLE);
         noticeLabel.setFont(Theme.font(12));
         noticeLabel.setForeground(Theme.PRIMARY_DARK);
         noticeTimer.setRepeats(false);
-        body.add(left(hello));
-        body.add(Box.createVerticalStrut(4));
-        body.add(left(statsLabel));
+        body.add(left(new WelcomeBanner(me, statsLabel)));
         body.add(Box.createVerticalStrut(6));
         body.add(left(noticeLabel));
         body.add(Box.createVerticalStrut(18));
@@ -100,7 +93,18 @@ public class HomePanel extends JPanel {
         body.add(Box.createVerticalStrut(24));
 
         // ---- 채팅방
-        body.add(left(roomTitle));
+        JPanel roomHeader = new JPanel(new BorderLayout());
+        roomHeader.setOpaque(false);
+        roomHeader.add(roomTitle, BorderLayout.WEST);
+        FlatButton create = small("+ 새 채팅방", FlatButton.Style.GHOST);
+        create.addActionListener(e -> onCreateRoom.run());
+        roomHeader.add(create, BorderLayout.EAST);
+        body.add(left(roomHeader));
+        roomCards.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent e) {
+                if (twoColumns != useTwoColumns()) refreshRooms();
+            }
+        });
         body.add(Box.createVerticalStrut(8));
         body.add(roomCards);
         body.add(Box.createVerticalStrut(24));
@@ -180,7 +184,7 @@ public class HomePanel extends JPanel {
     private void setFriends(List<String> online) {
         friendTitle.setText("온라인 친구  " + online.size());
         friendCards.removeAll();
-        friendCards.setLayout(online.isEmpty() ? new BorderLayout() : new GridLayout(0, 3, 10, 10));
+        friendCards.setLayout(online.isEmpty() ? new BorderLayout() : new GridLayout(0, 2, 10, 10));
         for (String f : online) {
             FlatButton battle = small("1:1 대결", FlatButton.Style.PRIMARY);
             battle.addActionListener(e -> onChallenge.accept(f));
@@ -192,36 +196,86 @@ public class HomePanel extends JPanel {
         refresh(friendCards);
     }
 
+    private boolean twoColumns;
+
+    private boolean useTwoColumns() {
+        return !Theme.isDark() && roomCards.getWidth() >= 510;
+    }
+
+    void refreshRooms() {
+        setRooms(rooms);
+    }
+
     private void setRooms(List<String[]> rooms) {
         this.rooms = rooms;
         roomTitle.setText("열려 있는 채팅방  " + rooms.size());
         roomCards.removeAll();
+        twoColumns = useTwoColumns();
+        boolean dark = Theme.isDark();
+        roomCards.setLayout(new GridLayout(0, twoColumns ? 2 : 1, 10, dark ? 0 : 10));
         for (String[] r : rooms) {
             int id = Integer.parseInt(r[0]);
             int current = Integer.parseInt(r[2]);
             int max = Integer.parseInt(r[3]);
             boolean mine = joinedRooms.contains(id);
             boolean full = !mine && current >= max; // 이미 참여 중인 방은 가득 차도 열 수 있다
-            FlatButton join = small(mine ? "열기" : full ? "가득 참" : "입장", full ? FlatButton.Style.GHOST : FlatButton.Style.SECONDARY);
-            join.setEnabled(!full);
-            join.addActionListener(e -> onJoinRoom.accept(id));
             boolean secret = r.length > 5 && Boolean.parseBoolean(r[5]);
-            JLabel icon = new JLabel(secret ? "" : "#");
-            icon.setFont(Theme.bold(20));
-            icon.setForeground(Theme.PRIMARY);
-            if (secret) icon.setIcon(new LockIcon(22, Theme.PRIMARY)); // 비밀방은 # 대신 자물쇠
-            icon.setPreferredSize(new Dimension(36, 36));
-            icon.setHorizontalAlignment(JLabel.CENTER);
-            roomCards.add(card(icon, r[1], (mine ? "참여 중 · " : "") + (secret ? "비밀방 · " : "") + current + "/" + max + "명 · 방장 " + r[4],
-                    Theme.TEXT_SUBTLE, join));
+            JPanel row = dark ? new JPanel(new BorderLayout(10, 10))
+                    : new RoundedPanel(new BorderLayout(10, 10), Theme.SURFACE, 10).border(Theme.BORDER_SOFT);
+            row.setOpaque(false);
+            row.setBorder(dark ? BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.BORDER_SOFT), Theme.padding(12, 6))
+                    : Theme.padding(13, 13));
+            JLabel icon = new JLabel(secret ? "" : "#", JLabel.CENTER);
+            icon.setFont(Theme.font(24));
+            icon.setForeground(Theme.TEXT_SUBTLE);
+            if (secret) icon.setIcon(new LockIcon(20, Theme.TEXT_SUBTLE));
+            icon.setPreferredSize(new Dimension(32, 32));
+            row.add(icon, BorderLayout.WEST);
+
+            JPanel details = new JPanel(new GridLayout(2, 1, 0, 2));
+            details.setOpaque(false);
+            JLabel title = new JLabel(r[1]);
+            title.setToolTipText(r[1]);
+            title.setFont(Theme.semibold(16));
+            details.add(title);
+            JPanel meta = new JPanel(new BorderLayout());
+            meta.setOpaque(false);
+            if (mine) {
+                JLabel joined = new JLabel("참여 중 · ");
+                joined.setForeground(Theme.PRIMARY_DARK);
+                joined.setFont(Theme.bold(12));
+                meta.add(joined, BorderLayout.WEST);
+            }
+            JLabel info = new JLabel(current + "/" + max + "명 · 방장 " + r[4]);
+            info.setToolTipText((secret ? "비밀방 · " : "") + info.getText());
+            info.setFont(Theme.font(12));
+            info.setForeground(Theme.TEXT_SUBTLE);
+            meta.add(info, BorderLayout.CENTER);
+            details.add(meta);
+            row.add(details, BorderLayout.CENTER);
+
+            JComponent action;
+            if (full) {
+                JLabel label = new JLabel("가득 참", JLabel.CENTER);
+                label.setForeground(Theme.TEXT_SUBTLE);
+                label.setFont(Theme.font(12));
+                action = label;
+            } else {
+                FlatButton join = small(mine ? "열기 →" : "입장",
+                        mine ? FlatButton.Style.PRIMARY : FlatButton.Style.SOFT);
+                join.radius(8);
+                join.setBorder(Theme.padding(8, 12));
+                join.addActionListener(e -> onJoinRoom.accept(id));
+                action = join;
+            }
+            row.add(action, dark ? BorderLayout.EAST : BorderLayout.SOUTH);
+            roomCards.add(row);
         }
-        FlatButton create = small("+ 새 채팅방", FlatButton.Style.SOFT);
-        create.addActionListener(e -> onCreateRoom.run());
-        JPanel createCard = new RoundedPanel(new BorderLayout(), Theme.SURFACE_LOW, 14);
-        createCard.setBorder(Theme.padding(12, 12));
-        createCard.add(create, BorderLayout.CENTER);
-        roomCards.add(createCard);
+        if (rooms.isEmpty()) roomCards.add(hint("아직 열려 있는 채팅방이 없어요."));
+        else if (twoColumns && rooms.size() % 2 == 1) roomCards.add(blank());
         refresh(roomCards);
+        roomCards.getParent().invalidate();
     }
 
     private record Rank(String nickname, int win, int total) {
@@ -251,9 +305,8 @@ public class HomePanel extends JPanel {
         for (int i = 0; i < 3; i++) {
             if (i < ranks.size()) {
                 Rank r = ranks.get(i);
-                JLabel place = new JLabel(String.valueOf(i + 1));
-                place.setFont(Theme.bold(20));
-                place.setForeground(medal[i]);
+                JLabel place = new JLabel(new Medal(i + 1, medal[i]));
+                place.getAccessibleContext().setAccessibleName((i + 1) + "위");
                 place.setPreferredSize(new Dimension(28, 36));
                 place.setHorizontalAlignment(JLabel.CENTER);
                 String name = r.nickname().equals(me) ? r.nickname() + " (나)" : r.nickname();
@@ -271,15 +324,17 @@ public class HomePanel extends JPanel {
     /** 왼쪽 아이콘 + 제목/설명 + 오른쪽 버튼으로 된 둥근 카드 */
     private static JComponent card(Object icon, String title, String sub, Color subColor, FlatButton... buttons) {
         RoundedPanel card = new RoundedPanel(new BorderLayout(10, 0), Theme.SURFACE_LOW, 14);
-        card.setBorder(Theme.padding(12, 12));
+        card.setBorder(Theme.padding(8, 12));
         JLabel iconLabel = icon instanceof JLabel l ? l : new JLabel((javax.swing.Icon) icon);
         card.add(iconLabel, BorderLayout.WEST);
 
         JLabel t = new JLabel(title);
-        t.setFont(Theme.bold(14));
+        t.setFont(Theme.semibold(14));
         t.setForeground(Theme.TEXT);
         JLabel s = new JLabel(sub);
-        s.setFont(Theme.font(11));
+        s.setFont(Theme.font(12));
+        s.setToolTipText(sub);
+        t.setToolTipText(title);
         s.setForeground(subColor);
         JPanel text = new JPanel(new GridLayout(2, 1));
         text.setOpaque(false);
@@ -305,8 +360,8 @@ public class HomePanel extends JPanel {
 
     private static JLabel sectionTitle(String text) {
         JLabel l = new JLabel(text);
-        l.setFont(Theme.bold(14));
-        l.setForeground(Theme.TEXT_MUTED);
+        l.setFont(Theme.bold(15));
+        l.setForeground(Theme.TEXT);
         return l;
     }
 
@@ -316,6 +371,30 @@ public class HomePanel extends JPanel {
         l.setForeground(Theme.TEXT_SUBTLE);
         l.setBorder(BorderFactory.createEmptyBorder(6, 2, 6, 0));
         return l;
+    }
+
+    private record Medal(int rank, Color color) implements javax.swing.Icon {
+        public int getIconWidth() { return 26; }
+        public int getIconHeight() { return 32; }
+
+        public void paintIcon(Component c, java.awt.Graphics g, int x, int y) {
+            java.awt.Graphics2D a = (java.awt.Graphics2D) g.create();
+            a.translate(x, y);
+            a.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                    java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            a.setColor(Theme.PRIMARY);
+            a.fillPolygon(new int[]{1, 10, 17, 9}, new int[]{1, 1, 14, 14}, 4);
+            a.setColor(new Color(0xEF718C));
+            a.fillPolygon(new int[]{25, 16, 9, 17}, new int[]{1, 1, 14, 14}, 4);
+            a.setColor(color);
+            a.fillOval(2, 9, 22, 22);
+            a.setColor(color.brighter());
+            a.fillOval(4, 10, 18, 18);
+            a.setColor(new Color(0x30283D));
+            a.setFont(Theme.bold(12));
+            a.drawString(String.valueOf(rank), 13 - a.getFontMetrics().charWidth('1') / 2, 24);
+            a.dispose();
+        }
     }
 
     private static JComponent blank() {
@@ -331,7 +410,7 @@ public class HomePanel extends JPanel {
 
     private static FlatButton small(String text, FlatButton.Style style) {
         FlatButton b = new FlatButton(text, style);
-        b.setFont(Theme.bold(12));
+        b.setFont(Theme.semibold(13));
         b.setBorder(Theme.padding(5, 10));
         return b;
     }
