@@ -119,7 +119,7 @@ C→S: 클라이언트 → 서버, S→C: 서버 → 클라이언트
 - STATE: `event=CHOSEN nickname` (누가 골랐는지만), `event=REVEAL choices(표: nickname, choice)` (`NONE`=시간 초과)
 
 ### 시간 맞추기 `TIMING` (2~5명)
-- START: `target`(ms, 10000), `visibleMs`(타이머가 보이는 시간), `countdown`(초). 관전자: + `phase`(`COUNTDOWN`/`RUNNING`), `count` 또는 `elapsedMs`, `stopped`(누른 사람 목록)
+- START: `target`(ms, 5000), `visibleMs`(타이머가 보이는 시간), `countdown`(초). 관전자: + `phase`(`COUNTDOWN`/`RUNNING`), `count` 또는 `elapsedMs`, `stopped`(누른 사람 목록)
 - ACTION: `action=STOP`
 - STATE: `event=COUNTDOWN count` → `event=RUNNING` → `event=STOPPED nickname` → `event=REVEAL records(표: nickname, elapsedMs, diffMs)` (-1 = 기록 없음)
 - 시간은 서버가 `RUNNING`을 보낸 순간부터 `STOP`을 받은 순간까지 잽니다.

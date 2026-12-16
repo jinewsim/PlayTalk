@@ -286,7 +286,9 @@ public class ServerSmokeTest {
     check(b.seen.stream().noneMatch(m->m.getType()==MessageType.GAME_CHAT && m.get("text").equals("둘이 남았네")),"forfeited player does not receive game chat");
     Message gm=a.await(MessageType.ROOM_MEMBERS, m->m.getInt("roomId",-1)==vr && !m.getTable("games").isEmpty() && !m.getTable("games").get(0)[2].contains("민수"));
     check(!gm.getTable("games").get(0)[1].equals("민수"),"a player who quit is dropped from the spectate banner");
-    a.send(Message.of(MessageType.GAME_LEAVE).put("sessionId",bs2)); d.await(MessageType.GAME_END, m->m.get("sessionId").equals(bs2));
+    // 폭탄이 터질 때까지 기다린다. 먼저 기권한 사람은 폭탄을 들고 있지 않아도 패배
+    Message be=d.await(MessageType.GAME_END, m->m.get("sessionId").equals(bs2));
+    check(be.getTable("results").stream().anyMatch(r->r[0].equals("민수") && r[1].equals("LOSS")) && be.getTable("results").stream().filter(r->r[1].equals("WIN")).count()==1,"player who forfeited bomb loses when it explodes");
     d.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr)); d.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==vr);
     a.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr)); b.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr)); b.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==vr);
 
