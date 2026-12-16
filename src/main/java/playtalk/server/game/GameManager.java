@@ -106,6 +106,7 @@ public class GameManager implements GameContext {
         Log.info("게임 초대 %s: %s → %s (%s)", id, from.nickname(), to.nickname(), type);
     }
 
+    /** 상대 화면의 상태는 늦게 바뀔 수 있어서 신청 조건을 서버에서 다시 확인한다. 신청할 수 있으면 null */
     private String checkCanInvite(ClientHandler from, ClientHandler to) {
         if (to == null) return "접속 중이 아닌 사용자입니다.";
         if (to == from) return "자기 자신에게는 신청할 수 없습니다.";
@@ -325,6 +326,7 @@ public class GameManager implements GameContext {
 
     // =================================================================== 세션 진행
 
+    /** @param room 게임을 시작한 채팅방. 방 밖에서 친구끼리 하는 대결이면 null */
     private void startSession(GameType type, List<? extends Participant> players, ChatRoom room) {
         String id = nextId("G");
         List<Participant> list = new ArrayList<>(players);
@@ -349,7 +351,7 @@ public class GameManager implements GameContext {
                     .put("text", "[" + type.displayName() + "] " + String.join(" vs ", names) + " 게임이 시작되었습니다!"));
         }
         refreshMembers(list);
-        session.start();
+        session.start(); // 첫 상태를 받기 전에 게임 창이 떠 있어야 하므로 GAME_START보다 나중에 시작
     }
 
     private synchronized void action(ClientHandler user, Message msg) {
@@ -381,7 +383,7 @@ public class GameManager implements GameContext {
     /** GameContext: 세션이 끝났을 때 */
     @Override
     public synchronized void finish(GameSession session, GameResult result) {
-        if (sessions.remove(session.getId()) == null) return;
+        if (sessions.remove(session.getId()) == null) return; // 이미 끝난 게임이면 전적이 두 번 쌓이지 않게
         ChatRoom room = sessionRooms.remove(session.getId());
 
         for (Participant p : session.getPlayers()) {

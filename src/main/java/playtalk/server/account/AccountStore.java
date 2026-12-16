@@ -109,6 +109,7 @@ public class AccountStore {
     private void save() {
         try {
             if (file.getParent() != null) Files.createDirectories(file.getParent());
+            // 저장 도중 서버가 꺼져도 기존 계정 파일이 깨지지 않도록 임시 파일에 쓴 뒤 바꾼다
             Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
             try (BufferedWriter w = Files.newBufferedWriter(tmp, Protocol.CHARSET)) {
                 w.write("nickname,salt,hash\n");

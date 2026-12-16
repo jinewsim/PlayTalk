@@ -111,6 +111,7 @@ public class TimingGame extends GameSession {
         resolve();
     }
 
+    /** 오차가 가장 작은 사람이 승리, 같으면 공동 승리. 기권한 사람은 기록이 있어도 이길 수 없다 */
     private void resolve() {
         if (isFinished()) return;
         running = false;

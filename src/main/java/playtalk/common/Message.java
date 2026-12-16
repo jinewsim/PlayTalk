@@ -156,6 +156,7 @@ public final class Message {
         return m;
     }
 
+    /** 탭은 필드, 줄바꿈은 메시지의 경계라서 채팅에 들어 있으면 다른 글자로 바꿔 보낸다 */
     private static String escape(String s) {
         StringBuilder sb = new StringBuilder(s.length());
         for (char ch : s.toCharArray()) {
