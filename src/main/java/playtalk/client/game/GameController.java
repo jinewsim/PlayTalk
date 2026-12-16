@@ -7,6 +7,8 @@ import playtalk.common.MessageType;
 import playtalk.common.Protocol;
 
 import javax.swing.JFrame;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -244,6 +246,15 @@ public class GameController {
                 if (versusOpener != null) versusOpener.accept(opp);
             } else if (statsOpener != null) {
                 statsOpener.accept(roomId);
+            }
+        });
+        // 창이 닫히면 바로 목록에서 뺀다. 관전을 그만두면 GAME_END가 오지 않아 여기서 빼지 않으면 계속 남는다.
+        // 창까지 비교해서 지우므로, 닫자마자 같은 게임을 다시 관전해도 새 창은 지워지지 않는다
+        window.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                windows.remove(info.sessionId(), window);
+                endedWindows.remove(window);
             }
         });
         windows.put(info.sessionId(), window);

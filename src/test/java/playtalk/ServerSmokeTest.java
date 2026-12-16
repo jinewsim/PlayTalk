@@ -230,6 +230,7 @@ public class ServerSmokeTest {
     b.send(Message.of(MessageType.GAME_ACTION).put("sessionId",vs).put("cell",1)); b.await(MessageType.GAME_STATE, m->m.get("sessionId").equals(vs) && m.getInt("last",-1)==1);
     a.send(Message.of(MessageType.GAME_ACTION).put("sessionId",vs).put("cell",5));
     check(d.await(MessageType.GAME_END, m->m.get("sessionId").equals(vs))!=null,"spectator gets the game result");
+    check(a.await(MessageType.GAME_END, m->m.get("sessionId").equals(vs)).getBoolean("chatOpen"),"game chat stays open when both players finish the game");
     a.send(Message.of(MessageType.GAME_CHAT).put("sessionId",vs).put("text","끝났지?"));
     check(b.await(MessageType.GAME_CHAT, m->m.get("text").equals("끝났지?"))!=null,"players can still chat after the game ends");
     check(d.await(MessageType.GAME_CHAT, m->m.get("text").equals("끝났지?"))!=null,"spectator still reads chat after the game ends");
@@ -251,7 +252,9 @@ public class ServerSmokeTest {
     // 관전 중에 방을 나가면 관전도 끝난다
     d.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr));
     check(a.await(MessageType.GAME_SPECTATORS, m->m.get("sessionId").equals(bs) && m.getList("spectators").isEmpty())!=null,"leaving the room stops spectating");
-    a.send(Message.of(MessageType.GAME_LEAVE).put("sessionId",bs)); b.await(MessageType.GAME_END, m->m.get("sessionId").equals(bs));
+    // 기권으로 혼자 남으면 끝난 뒤 채팅 입력을 막게 한다
+    a.send(Message.of(MessageType.GAME_LEAVE).put("sessionId",bs));
+    Message fe=b.await(MessageType.GAME_END, m->m.get("sessionId").equals(bs)); check(fe.has("chatOpen") && !fe.getBoolean("chatOpen"),"game chat is closed when a forfeit leaves one player");
     // 3명 폭탄 돌리기에서 맨 앞 참가자가 나가면 "관전하기" 줄에서 빠진다 (나간 사람을 관전 대상으로 보내지 않게)
     d.send(Message.of(MessageType.ROOM_JOIN).put("roomId",vr)); d.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==vr);
     b.send(Message.of(MessageType.LOBBY_OPEN).put("game","BOMB").put("roomId",vr)); String blid2=a.await(MessageType.LOBBY_STATE, m->m.getInt("roomId",-1)==vr && !m.get("lobbyId").equals(blid)).get("lobbyId");
@@ -260,6 +263,12 @@ public class ServerSmokeTest {
     b.send(Message.of(MessageType.LOBBY_START).put("lobbyId",blid2));
     String bs2=a.await(MessageType.GAME_START, m->m.get("game").equals("BOMB") && !m.get("sessionId").equals(bs)).get("sessionId");
     b.send(Message.of(MessageType.GAME_LEAVE).put("sessionId",bs2));
+    // 기권한 사람은 남은 사람들의 게임 채팅을 받지도, 보내지도 못한다
+    a.await(MessageType.GAME_STATE, m->m.get("sessionId").equals(bs2) && m.get("event").equals("LEFT"));
+    a.send(Message.of(MessageType.GAME_CHAT).put("sessionId",bs2).put("text","둘이 남았네"));
+    check(d.await(MessageType.GAME_CHAT, m->m.get("text").equals("둘이 남았네"))!=null,"remaining players can still chat after someone forfeits");
+    b.send(Message.of(MessageType.GAME_CHAT).put("sessionId",bs2).put("text","나도 낄래")); check(b.await(MessageType.ERROR, m->m.get("text").contains("진행 중인 게임이 아닙"))!=null,"forfeited player cannot send game chat");
+    check(b.seen.stream().noneMatch(m->m.getType()==MessageType.GAME_CHAT && m.get("text").equals("둘이 남았네")),"forfeited player does not receive game chat");
     Message gm=a.await(MessageType.ROOM_MEMBERS, m->m.getInt("roomId",-1)==vr && !m.getTable("games").isEmpty() && !m.getTable("games").get(0)[2].contains("민수"));
     check(!gm.getTable("games").get(0)[1].equals("민수"),"a player who quit is dropped from the spectate banner");
     a.send(Message.of(MessageType.GAME_LEAVE).put("sessionId",bs2)); d.await(MessageType.GAME_END, m->m.get("sessionId").equals(bs2));

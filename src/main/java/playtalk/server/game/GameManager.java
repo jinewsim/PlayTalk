@@ -395,7 +395,9 @@ public class GameManager implements GameContext {
         result.outcomes().forEach((nick, outcome) -> rows.add(new String[]{nick, outcome}));
         Message end = Message.of(MessageType.GAME_END)
                 .put("sessionId", session.getId()).put("game", session.getType().name())
-                .putTable("results", rows).put("summary", result.summary());
+                .putTable("results", rows).put("summary", result.summary())
+                // 기권으로 한 명만 남았으면 대화할 상대가 없으므로 채팅 입력을 막게 한다
+                .put("chatOpen", session.getActivePlayers().size() >= 2);
         for (Participant p : session.getPlayers()) p.send(end);
 
         for (Participant p : session.getSpectators()) p.send(end);
@@ -444,7 +446,7 @@ public class GameManager implements GameContext {
         List<Participant> players;
         List<Participant> spectators;
         if (session != null) {
-            players = session.getPlayers();
+            players = session.getActivePlayers(); // 기권한 사람은 채팅을 주고받지 않는다
             spectators = session.getSpectators();
         } else if (ended != null) { // Java 17 호환: 같은 타입에 대한 instanceof 패턴은 21부터 됨
             players = ended.players();
