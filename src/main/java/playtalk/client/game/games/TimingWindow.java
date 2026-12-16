@@ -171,10 +171,10 @@ public class TimingWindow extends GameWindow {
 
         JLabel rankLabel = cell(rank, heading ? Theme.font(12) : Theme.pixel(14), color, SwingConstants.CENTER);
         rankLabel.setPreferredSize(new Dimension(30, 26));
-        JLabel nameLabel = cell(name, heading ? Theme.font(12) : Theme.semibold(14), color, SwingConstants.LEFT);
+        JLabel nameLabel = cell(name, heading ? Theme.font(12) : Theme.semibold(13), color, SwingConstants.LEFT);
         if (!heading) nameLabel.setToolTipText(name);
 
-        JPanel row = new JPanel(new BorderLayout(10, 0));
+        JPanel row = new JPanel(new BorderLayout(5, 0));
         row.setOpaque(false);
         row.add(rankLabel, BorderLayout.WEST);
         row.add(nameLabel, BorderLayout.CENTER);

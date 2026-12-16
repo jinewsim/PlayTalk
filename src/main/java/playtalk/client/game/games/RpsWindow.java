@@ -55,7 +55,7 @@ public class RpsWindow extends GameWindow {
         info.setForeground(Theme.TEXT_MUTED);
         timeBar.setPreferredSize(new Dimension(0, 8));
 
-        JPanel center = new JPanel(new BorderLayout(0, 16));
+        JPanel center = new JPanel(new BorderLayout(0, 12));
         center.setOpaque(false);
         center.add(timeBar, BorderLayout.NORTH);
         center.add(row, BorderLayout.CENTER);
@@ -107,8 +107,14 @@ public class RpsWindow extends GameWindow {
                     if (sb.length() > 0) sb.append("   vs   ");
                     sb.append(r[0]).append(" : ").append(LABELS.getOrDefault(r[1], r[1]));
                 }
-                info.setText(sb.toString());
-                info.setFont(Theme.bold(14));
+                String choices = sb.toString();
+                info.setToolTipText(choices);
+                int size = 14;
+                while (size > 12 && info.getFontMetrics(Theme.bold(size)).stringWidth(choices) > info.getWidth()) {
+                    size--;
+                }
+                info.setFont(Theme.bold(size));
+                info.setText(choices);
             }
             default -> {
             }
@@ -118,7 +124,7 @@ public class RpsWindow extends GameWindow {
     @Override
     protected void onGameEnded() {
         if (countdown != null) countdown.stop();
-        // 결과 설명이 여러 줄이어도 선택 버튼의 그림과 이름이 들어갈 높이를 확보한다.
+        // 선택 버튼의 그림과 이름이 들어갈 높이를 확보한다.
         validate();
         int missing = buttons[0].getPreferredSize().height - buttons[0].getHeight();
         if (missing > 0) {

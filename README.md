@@ -107,9 +107,9 @@ java -cp out/classes:out/test playtalk.ServerSmokeTest      # Windows는 ':' 대
 |---|---|
 | ![](docs/images/invite.png) | ![](docs/images/lobby.png) |
 
-| 가위바위보 결과 | 시간 맞추기 결과와 게임 채팅 |
-|---|---|
-| ![](docs/images/rps.png) | ![](docs/images/timing.png) |
+| 틱택토 | 가위바위보 | 시간 맞추기 |
+|---|---|---|
+| ![](docs/images/tictactoe.png) | ![](docs/images/rps.png) | ![](docs/images/timing.png) |
 
 </details>
 
