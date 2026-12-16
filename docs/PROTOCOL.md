@@ -22,10 +22,10 @@ C→S: 클라이언트 → 서버, S→C: 서버 → 클라이언트
 | `REGISTER_OK` | S→C | nickname | 가입 성공. 클라이언트는 같은 연결로 바로 `LOGIN`을 보냄 |
 | `REGISTER_FAIL` | S→C | reason | 형식 오류(닉네임 1~12자, 비밀번호 4~20자), 이미 가입된 닉네임 |
 | `LOGIN` | C→S | nickname, password | |
-| `LOGIN_OK` | S→C | nickname | 성공. 바로 이어서 `ROOM_LIST`, `USER_LIST`, `FRIEND_LIST` 전송. 서버가 꺼지기 전에 참여하던 방이 있으면 이어서 그 방마다 `ROOM_JOINED`(restored=`true`) |
+| `LOGIN_OK` | S→C | nickname | 성공. 바로 이어서 `ROOM_LIST`, `USER_LIST`, `FRIEND_LIST` 전송. 접속이 끊기기 전에 참여하던 방이 있으면 이어서 그 방마다 `ROOM_JOINED`(restored=`true`) |
 | `LOGIN_FAIL` | S→C | reason | 가입되지 않은 닉네임, 비밀번호 틀림, 이미 접속 중인 계정 |
 | `ACCOUNT_DELETE` | C→S | password | 회원 탈퇴. 비밀번호를 다시 확인하고 계정·친구 관계·받은/보낸 요청·전적을 삭제. 게임 중에는 불가 |
-| `ACCOUNT_DELETED` | S→C | (없음) | 탈퇴 완료. 서버가 이어서 연결을 끊음 (방 퇴장 등은 평소 접속 종료와 같이 처리) |
+| `ACCOUNT_DELETED` | S→C | (없음) | 탈퇴 완료. 서버가 이어서 연결을 끊음 (방에서는 완전히 퇴장) |
 | `ACCOUNT_DELETE_FAIL` | S→C | reason | 비밀번호 틀림, 게임 중 |
 | `LOGOUT` | C→S | | 정상 종료 |
 | `USER_LIST` | S→C | users(목록) | 접속자 변동 시 전체에게 |
@@ -38,7 +38,7 @@ C→S: 클라이언트 → 서버, S→C: 서버 → 클라이언트
 | `ROOM_CREATE` | C→S | title, max(2~5), secret(선택, `true`면 비밀방), password(비밀방일 때. 4~20자, 공백 불가) | 만든 사람은 자동 입장 + 방장. 비밀번호는 salt + SHA-256 해시로만 저장 |
 | `ROOM_JOIN` | C→S | roomId, password(비밀방일 때. 방장 본인은 생략 가능) | 해당 채팅방에 참여. 기존 참여 채팅방은 유지. 비밀번호가 없거나 틀리면 `ROOM_FAIL` |
 | `ROOM_LEAVE` | C→S | roomId(선택), newOwner(선택) | roomId가 있으면 해당 방만 퇴장, 생략하면 참여 중인 모든 방에서 퇴장. 방장이 newOwner로 방에 있는 사람을 지정하면 그 사람이 새 방장, 지정하지 않으면 방장 다음으로 들어온 사람이 자동으로 방장. 지정한 사람이 방에 없거나 방장이 아닌 사람이 지정하면 `ERROR`만 오고 나가지 않는다. 마지막 사람이 나가 방이 비면 방은 폭파(삭제)되어 목록에서 사라진다 |
-| `ROOM_JOINED` | S→C | roomId, title, max, owner, secret, history, historyUpTo, restored | restored=`true`면 서버가 다시 켜진 뒤 로그인하면서 원래 방으로 자동으로 돌아온 것 (클라이언트는 화면을 바꾸지 않고 알리기만 함) |
+| `ROOM_JOINED` | S→C | roomId, title, max, owner, secret, history, historyUpTo, restored | restored=`true`면 클라이언트나 서버가 꺼졌다가 다시 로그인하면서 원래 방으로 자동으로 돌아온 것 (클라이언트는 화면을 바꾸지 않고 알리기만 함) |
 | `ROOM_LEFT` | S→C | roomId | |
 | `ROOM_DELETE` | C→S | roomId | 방장만. 방을 없앤다. 다른 참여자가 있으면 모두 내보내는 "방 폭파"(그 사람들에게 `ROOM_DESTROYED`, 방장 본인에게는 `ROOM_LEFT`). 채팅방은 data/rooms.tsv에 저장되어 서버를 다시 켜도 남는다 |
 | `ROOM_KICK` | C→S | roomId, target | 방장만(공개방, 비밀방 모두). 참여자를 강제퇴장. 방장 자신은 불가. 다시 들어오는 것은 막지 않는다 |
@@ -49,7 +49,7 @@ C→S: 클라이언트 → 서버, S→C: 서버 → 클라이언트
 
 서버를 끌 때는 참여자를 방에서 빼지 않습니다. 방 참여자 명단은 `data/room_members.tsv`(한 줄에 방 id, 닉네임들)에 참여자가 바뀔 때마다 저장되고,
 서버를 다시 켜면 명단의 사람들은 `OFFLINE` 참여자로 남아 있다가 로그인하면 자동으로 그 방에 다시 들어갑니다.
-접속 중인 사람이 모두 나가도 `OFFLINE` 참여자가 남아 있으면 방은 폭파되지 않습니다. 서버가 켜져 있는 동안 클라이언트 연결만 끊기면 예전처럼 방에서 나갑니다.
+접속 중인 사람이 모두 나가도 `OFFLINE` 참여자가 남아 있으면 방은 폭파되지 않습니다. 클라이언트만 꺼진 경우(창 닫기, 로그아웃, 연결 끊김)에도 방에서 나가지 않고 `OFFLINE` 참여자로 남습니다.
 
 ## 채팅
 

@@ -139,7 +139,7 @@ public class PlayTalkServer {
         client.send(rooms.roomListMessage());
         broadcastUserList();
         friends.onLogin(client);
-        rooms.restoreRooms(client); // 서버가 꺼지기 전에 있던 방으로 돌아간다
+        rooms.restoreRooms(client); // 접속이 끊기기 전에 있던 방으로 돌아간다
     }
 
     /**
@@ -191,7 +191,9 @@ public class PlayTalkServer {
     /** ClientHandler 스레드가 끝날 때 호출 (정상 종료, 비정상 끊김 모두) */
     void onDisconnect(ClientHandler client) {
         if (!client.isLoggedIn()) return;
-        rooms.leaveAll(client);
+        // 클라이언트가 꺼진 것뿐이면 방에 "오프라인"으로 남는다. 탈퇴한 계정은 돌아올 수 없으므로 방에서 완전히 뺀다
+        if (accounts.exists(client.nickname())) rooms.goOffline(client);
+        else rooms.leaveAll(client);
         games.onDisconnect(client);
         users.remove(client);
         Log.info("접속 종료: %s", client.nickname());

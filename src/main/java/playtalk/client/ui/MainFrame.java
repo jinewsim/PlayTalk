@@ -73,7 +73,6 @@ public class MainFrame extends JFrame {
     /** 이 폭보다 좁으면 오른쪽 참여자·친구 패널도 자동으로 접는다 */
     private static final int VERY_NARROW_WIDTH = 900;
     private boolean wasVeryNarrow;
-    private JLabel subtitle;
 
     private boolean waitingStatsDialog;
     private boolean waitingRanking;
@@ -142,7 +141,6 @@ public class MainFrame extends JFrame {
                     wasVeryNarrow = veryNarrow;
                     setMemberPanelVisible(!veryNarrow);
                 }
-                subtitle.setVisible(getWidth() >= 900);
             }
         });
         setLocationRelativeTo(null);
@@ -162,22 +160,17 @@ public class MainFrame extends JFrame {
         JLabel logo = new JLabel("PlayTalk");
         logo.setFont(Theme.bold(16));
         logo.setForeground(Theme.TITLE_TEXT);
-        JLabel sub = new JLabel("  실시간 채팅 & 미니게임");
-        sub.setFont(Theme.font(12));
-        sub.setForeground(Theme.TITLE_MUTED);
         // 왼쪽 채팅방 목록 접기/펴기
         FlatButton menu = new FlatButton("", FlatButton.Style.DARK);
         menu.setIcon(new MenuIcon(18));
         menu.setBorder(Theme.padding(5, 8));
         menu.setToolTipText("채팅방 목록 접기/펴기");
         menu.addActionListener(e -> setRoomListVisible(!roomList.isVisible()));
-        subtitle = sub;
         JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         left.setOpaque(false);
         left.add(menu);
         left.add(Box.createHorizontalStrut(10));
         left.add(logo);
-        left.add(sub);
 
         FlatButton stats = new FlatButton("내 전적", FlatButton.Style.DARK);
         stats.setBorder(Theme.padding(5, 12));
@@ -254,9 +247,9 @@ public class MainFrame extends JFrame {
                         .put("roomId", roomId).put("upTo", upTo)));
             }
             if (msg.getBoolean("restored")) {
-                // 서버가 다시 켜진 뒤 로그인하면서 원래 있던 방으로 자동으로 돌아온 경우: 화면은 바꾸지 않고 알려만 준다
+                // 클라이언트나 서버가 꺼졌다가 다시 로그인하면서 원래 있던 방으로 자동으로 돌아온 경우: 화면은 바꾸지 않고 알려만 준다
                 refreshRoomBadges();
-                home.showNotice("서버가 다시 켜져 '" + msg.get("title") + "' 채팅방으로 돌아왔어요.");
+                home.showNotice("'" + msg.get("title") + "' 채팅방으로 돌아왔어요.");
                 return;
             }
             showRoom(roomId); // 새로 들어간 방을 바로 보여준다
@@ -542,6 +535,7 @@ public class MainFrame extends JFrame {
         Map<Integer, Integer> unread = new HashMap<>();
         joined.forEach((id, v) -> unread.put(id, v.unread));
         roomList.setJoined(new HashSet<>(joined.keySet()), unread);
+        home.setJoined(joined.keySet());
     }
 
     private void createRoom() {

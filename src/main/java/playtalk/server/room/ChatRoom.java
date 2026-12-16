@@ -21,8 +21,8 @@ public class ChatRoom {
     private final int maxUsers;
     private final Set<ClientHandler> members = new LinkedHashSet<>();
     /**
-     * 서버가 다시 켜진 뒤 아직 다시 접속하지 않은 참여자 닉네임 (입장 순서).
-     * 서버가 꺼져도 방에서 빠지지 않도록 참여자 명단을 저장해 두었다가, 그 사람이 다시 로그인하면 자동으로 들어온다.
+     * 클라이언트나 서버가 꺼져서 지금은 접속해 있지 않은 참여자 닉네임.
+     * 꺼져도 방에서 빠지지 않도록 명단을 저장해 두었다가, 그 사람이 다시 로그인하면 자동으로 들어온다.
      * 자리를 지켜 주기 위해 인원 수에는 포함한다.
      */
     private final Set<String> away = new LinkedHashSet<>();

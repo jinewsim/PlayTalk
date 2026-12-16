@@ -118,6 +118,21 @@ public class ServerSmokeTest {
     a.seen.clear(); Message ul2=a.await(MessageType.USER_LIST, m->!m.getList("users").contains("지은")); check(ul2!=null,"disconnected user removed from list");
     // nickname reusable
     C e=new C("E",19090); Thread.sleep(300); e.login("지은"); check(true,"account can log in again after disconnect");
+    // 클라이언트만 꺼진 사람은 방에 남아 있다가, 다시 로그인하면 돌아온다
+    check(e.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==rid).getBoolean("restored"),"member returns to their room after closing the client");
+    e.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",rid)); e.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==rid);
+    // 혼자 있던 방장이 클라이언트를 꺼도 방이 사라지지 않는다
+    e.send(Message.of(MessageType.ROOM_CREATE).put("title","혼자방").put("max",3)); int solo=e.await(MessageType.ROOM_JOINED, m->m.get("title").equals("혼자방")).getInt("roomId",-1);
+    e.send(Message.of(MessageType.CHAT).put("roomId",solo).put("text","남아 있어야 해")); e.await(MessageType.CHAT, m->m.get("text").equals("남아 있어야 해"));
+    d.q.clear(); d.seen.clear(); e.s.close(); d.await(MessageType.USER_LIST, m->!m.getList("users").contains("지은"));
+    d.send(Message.of(MessageType.ROOM_JOIN).put("roomId",solo)); d.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==solo);
+    Message som=d.await(MessageType.ROOM_MEMBERS, m->m.getInt("roomId",-1)==solo);
+    check(som.get("owner").equals("지은") && som.getTable("members").stream().anyMatch(r->r[0].equals("지은") && r[1].equals("OFFLINE")),"room and owner stay when the only member closes the client");
+    d.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",solo)); d.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==solo);
+    e=new C("E",19090); Thread.sleep(300); e.login("지은");
+    Message sob=e.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==solo); check(sob.getBoolean("restored") && sob.get("owner").equals("지은") && sob.getInt("history",0)==1,"owner gets the room and its chat back after logging in again");
+    e.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",solo)); e.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==solo);
+    d.seen.clear(); d.send(Message.of(MessageType.ROOM_JOIN).put("roomId",solo)); check(d.await(MessageType.ROOM_FAIL).get("reason").contains("존재하지"),"pressing leave as the last member still removes the room");
     // owner transfer
     a.send(Message.of(MessageType.ROOM_LEAVE)); Message mm=b.await(MessageType.ROOM_MEMBERS, m->m.get("owner").equals("민수")); check(mm!=null,"owner transferred to 민수");
     // forfeit
@@ -380,8 +395,10 @@ public class ServerSmokeTest {
     // 회원 탈퇴
     e2.send(Message.of(MessageType.FRIEND_REQUEST).put("target","Alex")); a2.await(MessageType.FRIEND_LIST, m->m.getList("received").contains("지은"));
     e2.send(Message.of(MessageType.ACCOUNT_DELETE).put("password","wrong1")); check(e2.await(MessageType.ACCOUNT_DELETE_FAIL).get("reason").contains("비밀번호"),"withdraw with wrong password rejected");
-    e2.send(Message.of(MessageType.ACCOUNT_DELETE).put("password","pw지은")); check(e2.await(MessageType.ACCOUNT_DELETED)!=null,"account deleted");
+    e2.send(Message.of(MessageType.ROOM_CREATE).put("title","탈퇴방").put("max",2)); int wr=e2.await(MessageType.ROOM_JOINED, m->m.get("title").equals("탈퇴방")).getInt("roomId",-1);
+    a2.q.clear(); a2.seen.clear(); e2.send(Message.of(MessageType.ACCOUNT_DELETE).put("password","pw지은")); check(e2.await(MessageType.ACCOUNT_DELETED)!=null,"account deleted");
     check(a2.await(MessageType.FRIEND_LIST, m->m.getList("received").isEmpty())!=null,"deleted user's friend request removed");
+    a2.await(MessageType.USER_LIST, m->!m.getList("users").contains("지은")); a2.seen.clear(); a2.send(Message.of(MessageType.ROOM_JOIN).put("roomId",wr)); check(a2.await(MessageType.ROOM_FAIL).get("reason").contains("존재하지"),"deleted account does not keep a seat in rooms");
     check(!Files.readString(data.resolve("accounts.csv")).contains("지은,") && !Files.readString(data.resolve("stats.csv")).contains("지은,"),"account and stats removed from files");
     C e3=new C("E3",19091); e3.send(Message.of(MessageType.LOGIN).put("nickname","지은").put("password","pw지은")); check(e3.await(MessageType.LOGIN_FAIL).get("reason").contains("가입되지 않은"),"deleted account cannot log in");
     srv2.stop();

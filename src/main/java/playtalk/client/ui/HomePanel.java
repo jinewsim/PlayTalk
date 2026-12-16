@@ -26,6 +26,7 @@ import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
@@ -49,6 +50,10 @@ public class HomePanel extends JPanel {
     private final Runnable onCreateRoom;
     private final Consumer<String> onChallenge;
     private final Runnable onOpenRanking;
+
+    /** 마지막으로 받은 채팅방 목록과, 그중 내가 참여 중인 방 */
+    private List<String[]> rooms = List.of();
+    private Set<Integer> joinedRooms = Set.of();
 
     private final JLabel statsLabel = new JLabel(" ");
     private final JLabel noticeLabel = new JLabel(" ");
@@ -152,6 +157,13 @@ public class HomePanel extends JPanel {
         setRooms(msg.getTable("rooms"));
     }
 
+    /** 참여 중인 방이 바뀌었을 때: 그 방은 가득 차 있어도 "열기"로 들어갈 수 있다 */
+    public void setJoined(Set<Integer> joined) {
+        if (joined.equals(joinedRooms)) return;
+        joinedRooms = Set.copyOf(joined);
+        setRooms(rooms);
+    }
+
     /** RANKING 수신 */
     public void setRankingList(Message msg) {
         setRanking(msg.getTable("users"));
@@ -181,14 +193,16 @@ public class HomePanel extends JPanel {
     }
 
     private void setRooms(List<String[]> rooms) {
+        this.rooms = rooms;
         roomTitle.setText("열려 있는 채팅방  " + rooms.size());
         roomCards.removeAll();
         for (String[] r : rooms) {
             int id = Integer.parseInt(r[0]);
             int current = Integer.parseInt(r[2]);
             int max = Integer.parseInt(r[3]);
-            boolean full = current >= max;
-            FlatButton join = small(full ? "가득 참" : "입장", full ? FlatButton.Style.GHOST : FlatButton.Style.SECONDARY);
+            boolean mine = joinedRooms.contains(id);
+            boolean full = !mine && current >= max; // 이미 참여 중인 방은 가득 차도 열 수 있다
+            FlatButton join = small(mine ? "열기" : full ? "가득 참" : "입장", full ? FlatButton.Style.GHOST : FlatButton.Style.SECONDARY);
             join.setEnabled(!full);
             join.addActionListener(e -> onJoinRoom.accept(id));
             boolean secret = r.length > 5 && Boolean.parseBoolean(r[5]);
@@ -198,7 +212,7 @@ public class HomePanel extends JPanel {
             if (secret) icon.setIcon(new LockIcon(22, Theme.PRIMARY)); // 비밀방은 # 대신 자물쇠
             icon.setPreferredSize(new Dimension(36, 36));
             icon.setHorizontalAlignment(JLabel.CENTER);
-            roomCards.add(card(icon, r[1], (secret ? "비밀방 · " : "") + current + "/" + max + "명 · 방장 " + r[4],
+            roomCards.add(card(icon, r[1], (mine ? "참여 중 · " : "") + (secret ? "비밀방 · " : "") + current + "/" + max + "명 · 방장 " + r[4],
                     Theme.TEXT_SUBTLE, join));
         }
         FlatButton create = small("+ 새 채팅방", FlatButton.Style.SOFT);
