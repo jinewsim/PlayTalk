@@ -93,7 +93,7 @@ public class BombGame extends GameSession {
         broadcast(state().put("event", "EXPLODE").put("nickname", holder.nickname()));
         GameResult result = new GameResult();
         for (Participant p : players) {
-            if (p == holder) result.loss(p.nickname());
+            if (p == holder || !active.contains(p)) result.loss(p.nickname()); // 먼저 기권한 사람도 패배
             else result.win(p.nickname());
         }
         finish(result.summary("펑! " + holder.nickname() + " 님이 폭탄을 들고 있었습니다. (패스 " + passes + "번)"));
