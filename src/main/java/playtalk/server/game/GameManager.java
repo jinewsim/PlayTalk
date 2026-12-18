@@ -57,7 +57,7 @@ public class GameManager implements GameContext {
     private record EndedChat(List<Participant> players, List<Participant> spectators) {
     }
 
-    private record Invite(String id, ClientHandler from, ClientHandler to, GameType type, Cancellable timer) {
+    private record Invite(String id, ClientHandler from, ClientHandler to, GameType type, int roomId, Cancellable timer) {
     }
 
     public GameManager(PlayTalkServer server, GameRegistry registry, ScheduledExecutorService scheduler) {
@@ -97,7 +97,7 @@ public class GameManager implements GameContext {
         }
         String id = nextId("I");
         Cancellable timer = schedule(() -> expireInvite(id), Protocol.INVITE_TIMEOUT_SECONDS * 1000L);
-        invites.put(id, new Invite(id, from, to, type, timer));
+        invites.put(id, new Invite(id, from, to, type, msg.getInt("roomId", -1), timer));
 
         to.send(Message.of(MessageType.GAME_INVITE)
                 .put("inviteId", id).put("from", from.nickname())
@@ -110,7 +110,7 @@ public class GameManager implements GameContext {
     private String checkCanInvite(ClientHandler from, ClientHandler to) {
         if (to == null) return "접속 중이 아닌 사용자입니다.";
         if (to == from) return "자기 자신에게는 신청할 수 없습니다.";
-        if (sharedRoom(from, to) == null && !areFriends(from, to)) {
+        if (sharedRoom(from, to, -1) == null && !areFriends(from, to)) {
             return "같은 채팅방에 있는 사용자나 친구에게만 신청할 수 있습니다.";
         }
         if (from.isInGame()) return "이미 게임 중입니다.";
@@ -135,7 +135,7 @@ public class GameManager implements GameContext {
             sendInviteResult(inv, "DECLINED");
             return;
         }
-        ChatRoom room = sharedRoom(inv.from(), inv.to());
+        ChatRoom room = sharedRoom(inv.from(), inv.to(), inv.roomId());
         if (inv.from().isInGame() || inv.to().isInGame() || (room == null && !areFriends(inv.from(), inv.to()))) {
             sendInviteResult(inv, "CANCELLED");
             return;
@@ -145,12 +145,13 @@ public class GameManager implements GameContext {
         startSession(inv.type(), List.of(inv.from(), inv.to()), room);
     }
 
-    /** 두 사람이 함께 참여 중인 채팅방(여러 개면 먼저 입장한 방), 없으면 null */
-    private static ChatRoom sharedRoom(ClientHandler a, ClientHandler b) {
+    /** 두 사람이 함께 참여 중인 채팅방. 여러 개면 대결을 신청한 방(roomId), 그 방이 아니면 먼저 입장한 방. 없으면 null */
+    private static ChatRoom sharedRoom(ClientHandler a, ClientHandler b, int roomId) {
+        ChatRoom shared = null;
         for (ChatRoom r : a.getRooms()) {
-            if (b.isIn(r)) return r;
+            if (b.isIn(r) && (shared == null || r.getId() == roomId)) shared = r;
         }
-        return null;
+        return shared;
     }
 
     /** 메시지의 roomId에 해당하는 내가 참여 중인 방. roomId가 없고 참여 중인 방이 하나뿐이면 그 방. */

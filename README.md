@@ -35,7 +35,7 @@ javac -encoding UTF-8 -d out/classes $(find src/main/java -name '*.java')
 javac -encoding UTF-8 -d out/test -cp out/classes src/test/java/playtalk/ServerSmokeTest.java
 java -cp out/classes:out/test playtalk.ServerSmokeTest      # Windows는 ':' 대신 ';'
 ```
-가짜 클라이언트 5명으로 회원가입·로그인부터 친구, 게임, 연결 끊김, 서버 재시작 후 데이터 유지까지 155개 항목을 검사합니다. 서버 코드를 고친 뒤 push 전에 돌려 주세요.
+가짜 클라이언트 5명으로 회원가입·로그인부터 친구, 게임, 연결 끊김, 서버 재시작 후 데이터 유지까지 157개 항목을 검사합니다. 서버 코드를 고친 뒤 push 전에 돌려 주세요.
 
 ---
 
