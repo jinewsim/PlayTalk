@@ -289,6 +289,17 @@ public class ServerSmokeTest {
     // 폭탄이 터질 때까지 기다린다. 먼저 기권한 사람은 폭탄을 들고 있지 않아도 패배
     Message be=d.await(MessageType.GAME_END, m->m.get("sessionId").equals(bs2));
     check(be.getTable("results").stream().anyMatch(r->r[0].equals("민수") && r[1].equals("LOSS")) && be.getTable("results").stream().filter(r->r[1].equals("WIN")).count()==1,"player who forfeited bomb loses when it explodes");
+    // 두 사람이 여러 방에 함께 있어도 대결은 신청한 방의 게임이 된다 (Alex와 민수는 관전방에 먼저 들어가 있음)
+    a.send(Message.of(MessageType.ROOM_CREATE).put("title","둘째방").put("max",3)); int nr=a.await(MessageType.ROOM_JOINED, m->m.get("title").equals("둘째방")).getInt("roomId",-1);
+    b.send(Message.of(MessageType.ROOM_JOIN).put("roomId",nr)); b.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==nr);
+    d.send(Message.of(MessageType.ROOM_JOIN).put("roomId",nr)); d.await(MessageType.ROOM_JOINED, m->m.getInt("roomId",-1)==nr);
+    a.send(Message.of(MessageType.GAME_INVITE).put("target","민수").put("game","TIC_TAC_TOE").put("roomId",nr));
+    Message ninv=b.await(MessageType.GAME_INVITE); b.send(Message.of(MessageType.GAME_INVITE_REPLY).put("inviteId",ninv.get("inviteId")).put("accept",true));
+    Message ns=a.await(MessageType.GAME_START, m->m.get("game").equals("TIC_TAC_TOE") && !m.get("sessionId").equals(vs)); check(ns.getInt("roomId",-1)==nr,"game belongs to the room where the invite was sent");
+    d.send(Message.of(MessageType.GAME_SPECTATE).put("roomId",nr).put("target","Alex"));
+    Message nsp=d.await(MessageType.GAME_START, m->m.get("sessionId").equals(ns.get("sessionId"))); check(nsp!=null && nsp.getBoolean("spectator"),"members of that room can spectate it");
+    a.send(Message.of(MessageType.GAME_LEAVE).put("sessionId",ns.get("sessionId"))); b.await(MessageType.GAME_END, m->m.get("sessionId").equals(ns.get("sessionId")));
+    for (C c0 : new C[]{d,b,a}) { c0.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",nr)); c0.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==nr); }
     d.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr)); d.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==vr);
     a.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr)); b.send(Message.of(MessageType.ROOM_LEAVE).put("roomId",vr)); b.await(MessageType.ROOM_LEFT, m->m.getInt("roomId",-1)==vr);
 

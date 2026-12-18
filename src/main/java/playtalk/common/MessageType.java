@@ -76,7 +76,7 @@ public enum MessageType {
     TYPING,
 
     // ---------------------------------------------------------- 1:1 게임 초대
-    /** C→S target, game / S→C inviteId, from, game, timeout */
+    /** C→S target, game, roomId(신청한 방, 없으면 -1) / S→C inviteId, from, game, timeout */
     GAME_INVITE,
     /** C→S inviteId, accept(true/false) */
     GAME_INVITE_REPLY,

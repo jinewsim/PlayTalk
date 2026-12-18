@@ -287,7 +287,7 @@ public abstract class GameWindow extends JDialog {
         if (session.type().isOneOnOne()) {
             for (String opponent : session.opponents()) {
                 session.send(Message.of(MessageType.GAME_INVITE)
-                        .put("target", opponent).put("game", session.type().name()));
+                        .put("target", opponent).put("game", session.type().name()).put("roomId", session.roomId()));
                 setStatus(opponent + " 님에게 재대결을 신청했어요");
             }
         } else {

@@ -83,7 +83,8 @@ public class GameController {
         GameType[] options = Arrays.stream(GameType.values()).filter(GameType::isOneOnOne).toArray(GameType[]::new);
         GameType type = GameChoiceDialog.choose(frame, "1:1 대결 신청", target + " 님과 어떤 게임을 할까요?", options);
         if (type == null) return;
-        connection.send(Message.of(MessageType.GAME_INVITE).put("target", target).put("game", type.name()));
+        connection.send(Message.of(MessageType.GAME_INVITE).put("target", target).put("game", type.name())
+                .put("roomId", viewedRoomId));
     }
 
     /** 같은 채팅방 사람이 하고 있는 게임 관전 (이미 관전 중이면 그 창을 앞으로) */

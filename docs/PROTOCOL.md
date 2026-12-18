@@ -74,7 +74,7 @@ C→S: 클라이언트 → 서버, S→C: 서버 → 클라이언트
 
 | 타입 | 방향 | key | 설명 |
 |---|---|---|---|
-| `GAME_INVITE` | C→S | target, game | 같은 방에 있거나 **친구**여야 함 (친구는 채팅방 밖에서도 가능). 둘 다 게임/초대/대기실 중이 아니어야 함 |
+| `GAME_INVITE` | C→S | target, game, roomId | roomId: 신청한 채팅방(방 밖이면 -1). 두 사람이 여러 방에 함께 있으면 이 방의 게임이 됨. 같은 방에 있거나 **친구**여야 함 (친구는 채팅방 밖에서도 가능). 둘 다 게임/초대/대기실 중이 아니어야 함 |
 | `GAME_INVITE` | S→C | inviteId, from, game, timeout | 받는 사람에게 |
 | `GAME_INVITE_REPLY` | C→S | inviteId, accept(true/false) | |
 | `GAME_INVITE_RESULT` | S→C | inviteId, from, target, game, result | result: `PENDING`(보낸 사람에게) / `ACCEPTED` / `DECLINED` / `TIMEOUT`(15초) / `CANCELLED` |
